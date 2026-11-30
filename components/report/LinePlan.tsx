@@ -4,7 +4,7 @@
 // 選產品線和關鍵字 → 看費用 → 跑 → 待辦清單＋開成 Google 試算表。邏輯在 lib/line-plan.ts。
 
 import { useEffect, useState } from "react";
-import { MAX_LINE_KEYWORDS, MAX_NAMED_RIVALS, estimateUsd, type LineCandidate, type LinePlan as Plan } from "@/lib/line-plan-types";
+import { MAX_LINE_KEYWORDS, MAX_NAMED_RIVALS, estimateUsd, type LineCandidate, type LinePlan as Plan, pageName } from "@/lib/line-plan-types";
 
 const TONE: Record<string, string> = { 高: "bg-fail/10 text-fail", 中: "bg-warn/15 text-warn", 低: "bg-inset text-ink2" };
 const AI_TEXT = { named: "✓ 有推", not: "✗ 沒推", failed: "查詢失敗", absent: "沒出摘要" } as const;
@@ -49,9 +49,8 @@ function RivalSummary({ plan }: { plan: Plan }) {
   }
   if (!gaps.length && !strong.length) return null;
   return (
-    <div className="rounded-xl border border-line bg-card px-5 py-4">
-      <h3 className="text-[17px] font-bold text-ink">跟對手網站比</h3>
-      <ul className="mt-2 list-disc space-y-1 pl-5 text-ink2">
+    <Section title="跟對手網站比" note="對手名字點了開他那頁">
+      <ul className="list-disc space-y-1 pl-5 text-ink2">
         {gaps.map((g) => (
           <li key={g.say}>
             {g.who.map((w, i) => (
@@ -65,6 +64,56 @@ function RivalSummary({ plan }: { plan: Plan }) {
         ))}
         {strong.map((t) => <li key={t} className="text-ok">{t}</li>)}
       </ul>
+    </Section>
+  );
+}
+
+// 作戰清單版面（11-30）：大方向 → 這個月要改的（照頁面分）→ 現在的位置 → 跟對手網站比；每塊同一種卡片和標題
+function Section({ title, note, children }: { title: string; note?: string; children: React.ReactNode }) {
+  return (
+    <section className="rounded-xl border border-line bg-card px-5 py-4">
+      <div className="mb-3 flex flex-wrap items-baseline gap-x-3 border-b border-line pb-2.5">
+        <h3 className="text-[18px] font-bold text-ink">{title}</h3>
+        {note && <span className="text-[14px] text-ink3">{note}</span>}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+const pagePath = (u: string) => {
+  try {
+    const p = decodeURIComponent(new URL(u).pathname).replace(/\/+$/, "");
+    return p ? p.split("/").pop()! : "首頁";
+  } catch {
+    return u;
+  }
+};
+function TodoGroups({ plan }: { plan: Plan }) {
+  const names = new Map(plan.pageWords.map((w) => [w.url, pageName({ title: w.currentTitle, url: w.url })]));
+  const groups = new Map<string, Plan["todos"]>();
+  for (const t of plan.todos) groups.set(t.url, [...(groups.get(t.url) ?? []), t]);
+  return (
+    <div className="space-y-5">
+      {[...groups.entries()].map(([url, ts]) => (
+        <div key={url}>
+          <a href={url} target="_blank" rel="noopener noreferrer" className="report-table-link text-[16px] font-bold">
+            {names.get(url) ?? pagePath(url)} ↗
+          </a>
+          <ul className="mt-1.5 divide-y divide-line">
+            {ts.map((t, i) => (
+              <li key={i} className="grid grid-cols-[52px_1fr_auto] items-baseline gap-x-3 py-2">
+                <span className={`justify-self-start rounded-full px-2.5 py-0.5 text-[13px] font-bold ${TONE[t.priority]}`}>{t.priority}</span>
+                <div className="min-w-0">
+                  <p className="font-semibold text-ink">{t.todo}</p>
+                  {t.suggest && <p className="mt-0.5 text-[14px] text-ink3">草稿：{t.suggest}</p>}
+                </div>
+                <span className="text-[14px] text-ink3">{t.role}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
     </div>
   );
 }
@@ -156,7 +205,7 @@ export function LinePlan({ jobId }: { jobId: string }) {
       {err && <p className="rounded-lg border border-fail/30 bg-fail/5 px-4 py-3 text-[15px] text-fail">✗ {err}</p>}
       {busy === "run" && <p className="rounded-lg border border-line bg-card px-4 py-3 text-[16px] text-ink">{step || "開始…"}（約 5～10 分鐘，可以先看別頁）</p>}
 
-      {busy !== "run" && busy !== "load" && !lines && (
+      {busy !== "run" && busy !== "load" && !lines && !plan && (
         <div className="flex flex-wrap items-center gap-3">
           <input
             value={focus}
@@ -230,86 +279,96 @@ export function LinePlan({ jobId }: { jobId: string }) {
 
       {plan && busy !== "run" && (
         <>
-          <div className="flex flex-wrap items-center gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-[15px] text-ink3">
+              {new Date(plan.checkedAt).toLocaleDateString("zh-TW")} 查・{plan.keywords.map((k) => k.keyword).join("、")}
+            </p>
             <a href={`/api/geo/line-plan/sheet?jobId=${encodeURIComponent(jobId)}`} className="btn-lime px-5 py-2.5 text-[15px]">
               開成 Google 試算表
             </a>
-            <span className="text-[14px] text-ink3">{new Date(plan.checkedAt).toLocaleString("zh-TW", { hour12: false })}</span>
           </div>
-          {plan.notes.length > 0 && <p className="text-[14px] text-warn">⚠ {plan.notes.join("；")}</p>}
+
           {!!plan.directions?.length && (
-            <div className="rounded-xl border border-line bg-card">
-              <h3 className="border-b border-line px-5 py-3 text-[17px] font-bold text-ink">大方向（3～6 個月）</h3>
-              <ol>
-                {plan.directions.map((d) => (
-                  <li key={d.title} className="border-t border-line px-5 py-4 first:border-t-0">
-                    <p className="text-[16px] font-bold text-ink">{d.title}</p>
-                    <p className="mt-1 max-w-[70ch] text-ink2">{d.why}</p>
-                    {d.evidence.length > 0 && (
-                      <ul className="mt-1.5 list-disc pl-5 text-[14px] text-ink3">
-                        {d.evidence.map((e) => <li key={e}>{e}</li>)}
-                      </ul>
-                    )}
-                    <p className="mt-1.5 text-[14px] text-ink3">三個月後看：{d.check}</p>
+            <Section title="大方向" note="3～6 個月，每條附這次查到的依據">
+              <ol className="divide-y divide-line">
+                {plan.directions.map((d, i) => (
+                  <li key={d.title} className="grid grid-cols-[28px_1fr] gap-x-2 py-4 first:pt-0 last:pb-0">
+                    <span className="text-[16px] font-bold text-ink3">{i + 1}</span>
+                    <div className="min-w-0">
+                      <p className="text-[16px] font-bold text-ink">{d.title}</p>
+                      <p className="mt-1 max-w-[72ch] text-ink2">{d.why}</p>
+                      {d.evidence.length > 0 && (
+                        <ul className="mt-1.5 list-disc pl-5 text-[14px] text-ink3">
+                          {d.evidence.map((e) => <li key={e}>{e}</li>)}
+                        </ul>
+                      )}
+                      <p className="mt-1.5 text-[14px] text-ink3">三個月後看：{d.check}</p>
+                    </div>
                   </li>
                 ))}
               </ol>
-            </div>
+            </Section>
           )}
-          <div className="overflow-x-auto rounded-xl border border-line bg-card">
-            <table className="w-full text-[15px]">
-              <thead className="bg-inset/60 text-left text-[14px] text-ink3">
-                <tr>
-                  <th className="px-4 py-2.5 font-medium">關鍵字</th>
-                  <th className="px-3 py-2.5 font-medium">Google</th>
-                  <th className="px-3 py-2.5 font-medium">Google 前面是誰</th>
-                  {["Perplexity", "ChatGPT", "Google AI"].map((e) => (
-                    <th key={e} className="px-3 py-2.5 font-medium">{e}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {plan.keywords.map((k) => (
-                  <tr key={k.line + k.keyword} className="border-t border-line">
-                    <td className="px-4 py-2.5 font-semibold text-ink">{k.keyword}</td>
-                    <td className="px-3 py-2.5">{rankText(k.rank)}</td>
-                    <td className="px-3 py-2.5 text-ink2">{k.top.filter((t) => !t.isSelf && !t.isPlatform && (typeof k.rank !== "number" || t.rank < k.rank)).slice(0, 3).map((t) => t.domain).join("、") || "—"}</td>
-                    {k.ai.map((a) => (
-                      <td key={a.engine} className={`px-3 py-2.5 ${a.state === "named" ? "text-ok" : a.state === "not" ? "text-fail" : "text-ink3"}`}>
-                        {AI_TEXT[a.state]}
-                      </td>
+
+          <Section title="這個月要改的" note="照頁面分，點頁名開那一頁">
+            <TodoGroups plan={plan} />
+          </Section>
+
+          <Section title="現在的位置" note="Google 第一頁和三家 AI 有沒有推你">
+            <div className="-mx-5 overflow-x-auto">
+              <table className="w-full min-w-[720px] text-[15px]">
+                <thead className="text-left text-[14px] text-ink3">
+                  <tr>
+                    <th className="px-5 py-2 font-medium">關鍵字</th>
+                    <th className="px-3 py-2 font-medium">Google</th>
+                    <th className="px-3 py-2 font-medium">Google 前面是誰</th>
+                    {["Perplexity", "ChatGPT", "Google AI"].map((e) => (
+                      <th key={e} className="px-3 py-2 font-medium">{e}</th>
                     ))}
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {plan.keywords.map((k) => (
+                    <tr key={k.line + k.keyword} className="border-t border-line">
+                      <td className="px-5 py-2.5 font-semibold text-ink">{k.keyword}</td>
+                      <td className="px-3 py-2.5">{rankText(k.rank)}</td>
+                      <td className="px-3 py-2.5 text-ink2">{k.top.filter((t) => !t.isSelf && !t.isPlatform && (typeof k.rank !== "number" || t.rank < k.rank)).slice(0, 3).map((t) => t.domain).join("、") || "—"}</td>
+                      {k.ai.map((a) => (
+                        <td key={a.engine} className={`px-3 py-2.5 ${a.state === "named" ? "text-ok" : a.state === "not" ? "text-fail" : "text-ink3"}`}>
+                          {AI_TEXT[a.state]}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Section>
+
           {plan.rivals.length > 0 && <RivalSummary plan={plan} />}
-          <div className="overflow-hidden rounded-xl border border-line bg-card">
-            <table className="w-full text-[15px]">
-              <thead className="bg-inset/60 text-left text-[14px] text-ink3">
-                <tr>
-                  <th className="w-[70px] px-4 py-2.5 font-medium">優先</th>
-                  <th className="px-3 py-2.5 font-medium">要做什麼</th>
-                  <th className="w-[38%] px-3 py-2.5 font-medium">現況</th>
-                  <th className="w-[80px] px-3 py-2.5 font-medium">誰做</th>
-                </tr>
-              </thead>
-              <tbody>
-                {plan.todos.map((t, i) => (
-                  <tr key={i} className="border-t border-line align-top">
-                    <td className="px-4 py-3"><span className={`rounded-full px-2.5 py-0.5 text-[14px] font-bold ${TONE[t.priority]}`}>{t.priority}</span></td>
-                    <td className="px-3 py-3">
-                      <a href={t.url} target="_blank" rel="noopener noreferrer" className="report-table-link font-semibold">{t.todo}</a>
-                      {t.suggest && <p className="mt-1 text-[14px] text-ink3">草稿：{t.suggest}</p>}
-                    </td>
-                    <td className="px-3 py-3 text-ink2">{t.now}</td>
-                    <td className="px-3 py-3 text-ink2">{t.role}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+
+          {plan.notes.length > 0 && <p className="text-[14px] text-ink3">⚠ {plan.notes.join("；")}</p>}
+
+          {!lines && (
+            <details className="rounded-xl border border-line bg-card px-5 py-3">
+              <summary className="cursor-pointer text-[15px] text-ink2">換產品線重跑</summary>
+              <div className="mt-3">
+        <div className="flex flex-wrap items-center gap-3">
+              <input
+                value={focus}
+                maxLength={16}
+                aria-label="只看哪一塊"
+                placeholder="只看哪一塊，例如：臉部保養（可不填）"
+                onChange={(e) => setFocus(e.target.value)}
+                className="w-[340px] rounded-lg border border-line bg-paper px-3 py-2.5 text-[15px] text-ink"
+              />
+              <button type="button" onClick={() => void loadLines()} disabled={busy === "lines"} className="btn-lime px-5 py-2.5 text-[15px]">
+                {busy === "lines" ? "讀選單中…" : plan ? "重新選產品線" : "選產品線"}
+              </button>
+            </div>
+              </div>
+            </details>
+          )}
         </>
       )}
     </div>
