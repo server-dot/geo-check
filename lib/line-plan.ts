@@ -522,7 +522,7 @@ export async function runLinePlan(origin: string, brand: string, input: LinePlan
     todos.push({ priority: '低', line: '品牌整體', keyword: '—', category: '宣稱與口碑', url: origin, now: `AI 講到的負面（不一定是這幾條線）：${t.theme}`, todo: `確認「${t.theme}」是不是事實，是就在商品頁正面說明`, suggest: '', basis: `${t.quoteEngine}：「${t.quote}」`, effort: '中', role: '文案', accept: '有結論並更新頁面' });
   const gap = media.filter((m) => !m.mentions.split('、').includes(brand) && m.type === '媒體文章').slice(0, 8);
   if (gap.length > 0)
-    todos.push({ priority: '中', line: '全部', keyword: '—', category: '媒體曝光', url: gap[0].url, now: `搜得到 ${gap.length} 個媒體頁的標題提到對手、沒提到你`, todo: '逐一評估投稿或受訪，名單在「媒體名單」', suggest: '', basis: gap.map((m) => `${m.site}（${m.mentions}）`).join('、'), effort: '高', role: '公關', accept: '每家有聯絡結果' });
+    todos.push({ priority: '中', line: '全部', keyword: '—', category: '媒體曝光', url: gap[0].url, now: `搜得到 ${gap.length} 個媒體頁的標題提到對手、沒提到你`, todo: `逐一評估投稿或受訪：${gap.map((m) => m.site).join('、')}`, suggest: '', basis: gap.map((m) => `${m.site}（${m.mentions}）`).join('、'), effort: '高', role: '公關', accept: '每家有聯絡結果' });
   const order = { 高: 0, 中: 1, 低: 2 };
   // 先法規，不然標題改了可能要重改；再照優先
   todos.sort((a, b) => order[a.priority] - order[b.priority] || Number(b.role === '法規') - Number(a.role === '法規'));

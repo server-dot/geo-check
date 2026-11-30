@@ -173,9 +173,6 @@ export function LinePlan({ jobId }: { jobId: string }) {
             <a href={`/api/geo/line-plan/sheet?jobId=${encodeURIComponent(jobId)}`} className="btn-lime px-5 py-2.5 text-[15px]">
               開成 Google 試算表
             </a>
-            <a href={`/api/geo/line-plan?mode=xlsx&jobId=${encodeURIComponent(jobId)}`} className="report-table-link text-[15px]">
-              下載 Excel
-            </a>
             <span className="text-[14px] text-ink3">{new Date(plan.checkedAt).toLocaleString("zh-TW", { hour12: false })}</span>
           </div>
           {plan.notes.length > 0 && <p className="text-[14px] text-warn">⚠ {plan.notes.join("；")}</p>}

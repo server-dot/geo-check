@@ -2,13 +2,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import { ACCESS_ERROR, loadAdminReport } from '@/lib/report-access';
 import { assertPublicUrl } from '@/lib/geo-url-guard';
 import { cleanPlan, runLinePlan, suggestLines } from '@/lib/line-plan';
-import { buildPlanWorkbook } from '@/lib/line-plan-excel';
 import { MAX_LINE_KEYWORDS, MAX_NAMED_RIVALS, type LinePlan, type LinePlanInput } from '@/lib/line-plan-types';
 import { selfShortName } from '@/lib/geo-sentiment';
 import { isSameSite, hostnameOf } from '@/lib/geo-brand-visibility';
 
 // 產品線作戰清單：公司帳號才能用。
-// GET ?mode=lines 推估產品線（便宜模型一次）；?mode=xlsx 下載；其他＝目前狀態。POST 開始跑（背景跑，前端輪詢）。
+// GET ?mode=lines 推估產品線（便宜模型一次）；其他＝目前狀態。POST 開始跑（背景跑，前端輪詢）。
 export const maxDuration = 300;
 
 // 畫面用不到 AI 回答全文，輪詢不帶
@@ -26,17 +25,6 @@ export async function GET(req: NextRequest) {
     if (!key) return NextResponse.json({ error: 'AI 服務沒有設定' }, { status: 503 });
     const lines = await suggestLines(new URL(r.data.url!).origin, key, (req.nextUrl.searchParams.get('focus') ?? '').trim().slice(0, 16));
     return lines?.length ? NextResponse.json({ lines }) : NextResponse.json({ error: '讀不到網站或整理不出產品線，請稍後再試。' }, { status: 502 });
-  }
-  if (mode === 'xlsx') {
-    if (!r.data.linePlan) return NextResponse.json({ error: '還沒有作戰清單' }, { status: 404 });
-    const buf = await buildPlanWorkbook(cleanPlan(r.data.linePlan), r.data);
-    return new NextResponse(new Uint8Array(buf), {
-      headers: {
-        'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        'Content-Disposition': `attachment; filename="line-plan.xlsx"; filename*=UTF-8''${encodeURIComponent(`${r.data.linePlan.brand}_待辦_${r.data.linePlan.checkedAt.slice(0, 10)}.xlsx`)}`,
-        'Cache-Control': 'private, no-store',
-      },
-    });
   }
   const run = running.get(`${r.user.email}|${jobId}`);
   return NextResponse.json({ running: !!run && !run.error && !run.plan, step: run?.step ?? '', error: run?.error ?? '', plan: lite(run?.plan ?? r.data.linePlan) });

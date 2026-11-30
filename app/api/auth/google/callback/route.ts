@@ -38,7 +38,7 @@ export async function GET(req: NextRequest) {
       if (user.email !== r.user.email) return fail('請用目前登入的同一個 Google 帳號');
       if (!scope.includes('drive.file')) return fail('沒有勾選建立檔案的權限');
       const plan = cleanPlan(r.data.linePlan);
-      const link = await uploadAsSheet(accessToken, `${plan.brand}_待辦_${plan.checkedAt.slice(0, 10)}`, await buildPlanWorkbook(plan, r.data));
+      const link = await uploadAsSheet(accessToken, `${plan.brand}_待辦_${plan.checkedAt.slice(0, 10)}`, await buildPlanWorkbook(plan));
       const res = NextResponse.redirect(link);
       res.cookies.delete(STATE_COOKIE);
       return res;
