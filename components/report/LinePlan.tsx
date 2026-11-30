@@ -8,47 +8,63 @@ import { MAX_LINE_KEYWORDS, MAX_NAMED_RIVALS, estimateUsd, type LineCandidate, t
 
 const TONE: Record<string, string> = { 高: "bg-fail/10 text-fail", 中: "bg-warn/15 text-warn", 低: "bg-inset text-ink2" };
 const AI_TEXT = { named: "✓ 有推", not: "✗ 沒推", failed: "查詢失敗", absent: "沒出摘要" } as const;
-// 對手官網比較：11-30 小積木看表格說看不懂 → 改成兩句話：對手有、你比較少的；你比較強的。
-// 讀不到的網站不列格子，只在最後一行帶過；比例差不到兩成、樣本少於 3 頁的不算差距；問答標記是技術項不放。
+// 對手官網比較：11-30 小積木看表格、看兩句摘要都說看不懂 → 每條寫成「誰的網站有什麼、你沒有」，對手名字連到他那頁當例子，
+// 不放比例數字。比例差不到兩成、對手讀到不滿 3 頁的不算；讀不到的網站不提；問答標記是技術項不放。
 const NONE = new Set(["讀不到", "選單沒看到"]);
-const ITEM: Record<string, string> = { 段落小標: "頁面分段小標題", "教學／指南入口": "選單有教學文章入口" };
+// 每一項：對手有時怎麼說、你有時怎麼說
+const SAY: Record<string, [string, string]> = {
+  依客人狀況逛的選單: ["的網站可以照膚況挑產品（{x}），你的網站只能照產品類別挑", "你的網站可以照膚況挑產品，對手沒有"],
+  "教學／指南入口": ["的選單有「{x}」，客人點得到教學文章；你的選單沒有", "你的選單有教學文章入口，對手沒有"],
+  段落小標: ["的商品頁會分小標題（像「適合誰」「怎麼用」），你的商品頁大多沒有", "你的商品頁有分小標題，對手大多沒有"],
+  常見問題: ["的商品頁有常見問題，你的大多沒有", "你的商品頁有常見問題，對手大多沒有"],
+  "怎麼選／比較": ["有教客人怎麼挑、怎麼比較款式，你沒有", "你有教客人怎麼挑，對手大多沒有"],
+  "成分／規格說明": ["的商品頁有寫成分和規格，你的大多沒有", "你的商品頁有寫成分和規格，對手大多沒有"],
+  實測或第三方檢驗: ["有放實測或檢驗報告，你的大多沒有", "你有放實測或檢驗報告，對手大多沒有"],
+  評價資料: ["的商品頁有客人評價，你的大多沒有", "你的商品頁有客人評價，對手大多沒有"],
+};
 const ratio = (t: string) => {
   const m = t.match(/^(\d+)\/(\d+) 頁有$/);
   return m ? { a: +m[1], b: +m[2], r: +m[1] / +m[2] } : null;
 };
+type Who = { name: string; url: string; text: string };
 function RivalSummary({ plan }: { plan: Plan }) {
-  const gaps: string[] = [];
+  const gaps: { who: Who[]; say: string }[] = [];
   const strong: string[] = [];
-  const unread = plan.rivalSites.filter((_, i) => plan.rivals.every((r) => r.cells[i]?.text === "讀不到")).map((r) => r.name);
-  for (const r0 of plan.rivals) {
-    if (r0.item === "問答標記") continue;
-    const row = { ...r0, item: ITEM[r0.item] ?? r0.item };
-    const cells = row.cells.map((c, i) => ({ name: plan.rivalSites[i]?.name ?? "", text: c.text })).filter((c) => c.text !== "讀不到");
+  for (const row of plan.rivals) {
+    const say = SAY[row.item];
+    if (!say) continue;
+    const cells: Who[] = row.cells.map((c, i) => ({ name: plan.rivalSites[i]?.name ?? "", url: c.url, text: c.text })).filter((c) => c.text !== "讀不到");
     if (!cells.length || row.self === "讀不到") continue;
     const mine = ratio(row.self);
     if (!mine) {
       const has = cells.filter((c) => !NONE.has(c.text));
-      if (NONE.has(row.self) && has.length) gaps.push(`${row.item}：${has.map((c) => `${c.name}有（${c.text}）`).join("；")}，你的選單沒有`);
-      else if (!NONE.has(row.self) && !has.length) strong.push(`${row.item}（${row.self}）`);
+      if (NONE.has(row.self) && has.length) gaps.push({ who: has, say: say[0].replace("{x}", has[0].text.split(/[／、]/).slice(0, 3).join("、")) });
+      else if (!NONE.has(row.self) && !has.length) strong.push(say[1]);
       continue;
     }
     const nums = cells.map((c) => ({ ...c, v: ratio(c.text) })).filter((c) => c.v && c.v.b >= 3);
     const higher = nums.filter((c) => c.v!.r - mine.r >= 0.2);
-    if (higher.length && higher.length * 2 >= nums.length) gaps.push(`${row.item}：你 ${mine.b} 頁只有 ${mine.a} 頁有；${higher.map((c) => `${c.name} ${c.v!.b} 頁有 ${c.v!.a} 頁`).join("、")}`);
-    else if (mine.a > 0 && nums.length && nums.every((c) => mine.r - c.v!.r >= 0.2)) strong.push(row.item);
+    if (higher.length && higher.length * 2 >= nums.length) gaps.push({ who: higher, say: say[0] });
+    else if (mine.a > 0 && nums.length && nums.every((c) => mine.r - c.v!.r >= 0.2)) strong.push(say[1]);
   }
   if (!gaps.length && !strong.length) return null;
   return (
     <div className="rounded-xl border border-line bg-card px-5 py-4">
-      <h3 className="text-[17px] font-bold text-ink">對手官網比較</h3>
-      {gaps.length > 0 && (
-        <>
-          <p className="mt-2 font-semibold text-ink">對手有、你比較少</p>
-          <ul className="mt-1 list-disc pl-5 text-ink2">{gaps.map((g) => <li key={g}>{g}</li>)}</ul>
-        </>
-      )}
-      {strong.length > 0 && <p className="mt-2 text-ink2"><span className="font-semibold text-ink">你比較強：</span>{strong.join("、")}</p>}
-      {unread.length > 0 && <p className="mt-2 text-[14px] text-ink3">讀不到官網、沒比到：{unread.join("、")}</p>}
+      <h3 className="text-[17px] font-bold text-ink">跟對手網站比</h3>
+      <ul className="mt-2 list-disc space-y-1 pl-5 text-ink2">
+        {gaps.map((g) => (
+          <li key={g.say}>
+            {g.who.map((w, i) => (
+              <span key={w.url + i}>
+                {i > 0 && "、"}
+                <a href={w.url} target="_blank" rel="noopener noreferrer" className="report-table-link">{w.name}</a>
+              </span>
+            ))}
+            {g.say}
+          </li>
+        ))}
+        {strong.map((t) => <li key={t} className="text-ok">{t}</li>)}
+      </ul>
     </div>
   );
 }
