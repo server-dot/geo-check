@@ -8,6 +8,51 @@ import { MAX_LINE_KEYWORDS, MAX_NAMED_RIVALS, estimateUsd, type LineCandidate, t
 
 const TONE: Record<string, string> = { 高: "bg-fail/10 text-fail", 中: "bg-warn/15 text-warn", 低: "bg-inset text-ink2" };
 const AI_TEXT = { named: "✓ 有推", not: "✗ 沒推", failed: "查詢失敗", absent: "沒出摘要" } as const;
+// 對手官網比較：11-30 小積木看表格說看不懂 → 改成兩句話：對手有、你比較少的；你比較強的。
+// 讀不到的網站不列格子，只在最後一行帶過；比例差不到兩成、樣本少於 3 頁的不算差距；問答標記是技術項不放。
+const NONE = new Set(["讀不到", "選單沒看到"]);
+const ITEM: Record<string, string> = { 段落小標: "頁面分段小標題", "教學／指南入口": "選單有教學文章入口" };
+const ratio = (t: string) => {
+  const m = t.match(/^(\d+)\/(\d+) 頁有$/);
+  return m ? { a: +m[1], b: +m[2], r: +m[1] / +m[2] } : null;
+};
+function RivalSummary({ plan }: { plan: Plan }) {
+  const gaps: string[] = [];
+  const strong: string[] = [];
+  const unread = plan.rivalSites.filter((_, i) => plan.rivals.every((r) => r.cells[i]?.text === "讀不到")).map((r) => r.name);
+  for (const r0 of plan.rivals) {
+    if (r0.item === "問答標記") continue;
+    const row = { ...r0, item: ITEM[r0.item] ?? r0.item };
+    const cells = row.cells.map((c, i) => ({ name: plan.rivalSites[i]?.name ?? "", text: c.text })).filter((c) => c.text !== "讀不到");
+    if (!cells.length || row.self === "讀不到") continue;
+    const mine = ratio(row.self);
+    if (!mine) {
+      const has = cells.filter((c) => !NONE.has(c.text));
+      if (NONE.has(row.self) && has.length) gaps.push(`${row.item}：${has.map((c) => `${c.name}有（${c.text}）`).join("；")}，你的選單沒有`);
+      else if (!NONE.has(row.self) && !has.length) strong.push(`${row.item}（${row.self}）`);
+      continue;
+    }
+    const nums = cells.map((c) => ({ ...c, v: ratio(c.text) })).filter((c) => c.v && c.v.b >= 3);
+    const higher = nums.filter((c) => c.v!.r - mine.r >= 0.2);
+    if (higher.length && higher.length * 2 >= nums.length) gaps.push(`${row.item}：你 ${mine.b} 頁只有 ${mine.a} 頁有；${higher.map((c) => `${c.name} ${c.v!.b} 頁有 ${c.v!.a} 頁`).join("、")}`);
+    else if (mine.a > 0 && nums.length && nums.every((c) => mine.r - c.v!.r >= 0.2)) strong.push(row.item);
+  }
+  if (!gaps.length && !strong.length) return null;
+  return (
+    <div className="rounded-xl border border-line bg-card px-5 py-4">
+      <h3 className="text-[17px] font-bold text-ink">對手官網比較</h3>
+      {gaps.length > 0 && (
+        <>
+          <p className="mt-2 font-semibold text-ink">對手有、你比較少</p>
+          <ul className="mt-1 list-disc pl-5 text-ink2">{gaps.map((g) => <li key={g}>{g}</li>)}</ul>
+        </>
+      )}
+      {strong.length > 0 && <p className="mt-2 text-ink2"><span className="font-semibold text-ink">你比較強：</span>{strong.join("、")}</p>}
+      {unread.length > 0 && <p className="mt-2 text-[14px] text-ink3">讀不到官網、沒比到：{unread.join("、")}</p>}
+    </div>
+  );
+}
+
 const rankText = (r: number | null | "failed") => (r === "failed" ? "查詢失敗" : r === null ? "第一頁沒有" : `第 ${r} 名`);
 
 export function LinePlan({ jobId }: { jobId: string }) {
@@ -223,33 +268,7 @@ export function LinePlan({ jobId }: { jobId: string }) {
               </tbody>
             </table>
           </div>
-          {plan.rivals.length > 0 && (
-            <div className="overflow-x-auto rounded-xl border border-line bg-card">
-              <table className="w-full min-w-max text-[15px]">
-                <thead className="bg-inset/60 text-left text-[14px] text-ink3">
-                  <tr>
-                    <th className="px-4 py-2.5 font-medium">對手比較</th>
-                    <th className="px-3 py-2.5 font-medium">{plan.brand}</th>
-                    {plan.rivalSites.map((r) => (
-                      <th key={r.url} className="px-3 py-2.5 font-medium">{r.name}</th>
-                    ))}
-                    <th className="px-3 py-2.5 font-medium">怎麼做</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {plan.rivals.map((r) => (
-                    <tr key={r.item} className="border-t border-line">
-                      <td className="px-4 py-2.5 font-semibold text-ink">{r.item}</td>
-                      {[r.self, ...r.cells.map((c) => c.text)].map((t, i) => (
-                        <td key={i} className="max-w-[180px] px-3 py-2.5 text-ink2">{t}</td>
-                      ))}
-                      <td className={`px-3 py-2.5 ${r.action === "要追" ? "text-fail" : r.action === "可主打" ? "text-ok" : "text-ink3"}`}>{r.action}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+          {plan.rivals.length > 0 && <RivalSummary plan={plan} />}
           <div className="overflow-hidden rounded-xl border border-line bg-card">
             <table className="w-full text-[15px]">
               <thead className="bg-inset/60 text-left text-[14px] text-ink3">
