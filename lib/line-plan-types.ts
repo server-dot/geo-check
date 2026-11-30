@@ -74,6 +74,12 @@ export interface RivalSite {
   from: '指定' | 'AI 推薦的同業' | 'Google 第一頁';
   readable: boolean;
 }
+export interface PlanDirection {
+  title: string;
+  why: string;
+  evidence: string[];
+  check: string; // 三個月後看什麼
+}
 export interface LinePlan {
   brand: string;
   rivalSites: RivalSite[];
@@ -88,6 +94,7 @@ export interface LinePlan {
   forum: { question: string; site: string; title: string; link: string }[];
   analysis: RecommendVisibility | null; // 跟報告同一套分析，題目換成這次的關鍵字
   notes: string[]; // 哪些步驟失敗、沒查到
+  directions?: PlanDirection[]; // 大方向，讀出時由 buildDirections 算（不存）
 }
 export interface LinePlanInput {
   picks: { line: string; pages: string[]; keyword: string; words: string[] }[];

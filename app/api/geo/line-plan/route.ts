@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { ACCESS_ERROR, loadAdminReport } from '@/lib/report-access';
 import { assertPublicUrl } from '@/lib/geo-url-guard';
 import { cleanPlan, runLinePlan, suggestLines } from '@/lib/line-plan';
+import { buildDirections } from '@/lib/line-plan-directions';
+import type { AuditJob } from '@/lib/geo-audit-jobs';
 import { MAX_LINE_KEYWORDS, MAX_NAMED_RIVALS, type LinePlan, type LinePlanInput } from '@/lib/line-plan-types';
 import { selfShortName } from '@/lib/geo-sentiment';
 import { isSameSite, hostnameOf } from '@/lib/geo-brand-visibility';
@@ -10,8 +12,8 @@ import { isSameSite, hostnameOf } from '@/lib/geo-brand-visibility';
 // GET ?mode=lines 推估產品線（便宜模型一次）；其他＝目前狀態。POST 開始跑（背景跑，前端輪詢）。
 export const maxDuration = 300;
 
-// 畫面用不到 AI 回答全文，輪詢不帶
-const lite = (p?: LinePlan | null) => (p ? { ...cleanPlan(p), analysis: null } : null);
+// 畫面用不到 AI 回答全文，輪詢不帶；大方向要用全文，在這裡先算好
+const lite = (p: LinePlan | null | undefined, report: Partial<AuditJob>) => (p ? { ...cleanPlan(p), analysis: null, directions: buildDirections(p, report) } : null);
 const running = new Map<string, { step: string; error?: string; plan?: LinePlan }>();
 const deny = (k: keyof typeof ACCESS_ERROR) => NextResponse.json({ error: ACCESS_ERROR[k][1] }, { status: ACCESS_ERROR[k][0] });
 
@@ -27,7 +29,7 @@ export async function GET(req: NextRequest) {
     return lines?.length ? NextResponse.json({ lines }) : NextResponse.json({ error: '讀不到網站或整理不出產品線，請稍後再試。' }, { status: 502 });
   }
   const run = running.get(`${r.user.email}|${jobId}`);
-  return NextResponse.json({ running: !!run && !run.error && !run.plan, step: run?.step ?? '', error: run?.error ?? '', plan: lite(run?.plan ?? r.data.linePlan) });
+  return NextResponse.json({ running: !!run && !run.error && !run.plan, step: run?.step ?? '', error: run?.error ?? '', plan: lite(run?.plan ?? r.data.linePlan, r.data) });
 }
 
 export async function POST(req: NextRequest) {

@@ -176,6 +176,25 @@ export function LinePlan({ jobId }: { jobId: string }) {
             <span className="text-[14px] text-ink3">{new Date(plan.checkedAt).toLocaleString("zh-TW", { hour12: false })}</span>
           </div>
           {plan.notes.length > 0 && <p className="text-[14px] text-warn">⚠ {plan.notes.join("；")}</p>}
+          {!!plan.directions?.length && (
+            <div className="rounded-xl border border-line bg-card">
+              <h3 className="border-b border-line px-5 py-3 text-[17px] font-bold text-ink">大方向（3～6 個月）</h3>
+              <ol>
+                {plan.directions.map((d) => (
+                  <li key={d.title} className="border-t border-line px-5 py-4 first:border-t-0">
+                    <p className="text-[16px] font-bold text-ink">{d.title}</p>
+                    <p className="mt-1 max-w-[70ch] text-ink2">{d.why}</p>
+                    {d.evidence.length > 0 && (
+                      <ul className="mt-1.5 list-disc pl-5 text-[14px] text-ink3">
+                        {d.evidence.map((e) => <li key={e}>{e}</li>)}
+                      </ul>
+                    )}
+                    <p className="mt-1.5 text-[14px] text-ink3">三個月後看：{d.check}</p>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          )}
           <div className="overflow-x-auto rounded-xl border border-line bg-card">
             <table className="w-full text-[15px]">
               <thead className="bg-inset/60 text-left text-[14px] text-ink3">
