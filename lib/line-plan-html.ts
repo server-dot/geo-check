@@ -87,29 +87,26 @@ export function buildPlanHtml(plan: LinePlan, forum: PlanForumPost[], logos: For
 <div class="card"><span class="cap">網友發問</span><b>${forum.length}<small> 則</small></b><span class="muted">${[...new Set(forum.map((f) => f.site))].slice(0, 4).map(esc).join('、')}${forum.length ? ' 等' : ''}</span><a href="#forum" class="muted">看網友在問什麼 ↓</a></div>
 </div>`;
 
-  // ② 現在的位置：名次刻度＋三家 AI 勾叉
-  const pos = section('position', '現在的位置', '圓點越左越前面；✓ 是那家 AI 回答有提到你',
-    `<div class="pos"><div class="prow head"><span></span><span class="scale">${[1, 3, 5, 7, 10].map((r) => `<i style="left:${((r - 1) / 9) * 100}%">${r}</i>`).join('')}</span>${ENGINES.map((e) => `<span class="ai">${e.replace(' AI', '')}</span>`).join('')}</div>
-${kws
-  .map((k) => {
-    const r = k.rank;
-    const g = typeof r === 'number' ? `<span class="scale"><span class="line"></span><span class="dot" style="left:${((Math.min(r, 10) - 1) / 9) * 100}%">${r}</span></span>` : `<span class="scale none">${rankText(r)}</span>`;
-    return `<div class="prow"><span class="kw">${esc(k.keyword)}</span>${g}${k.ai.map((a) => `<span class="ai ${a.state === 'named' ? 'y' : a.state === 'not' ? 'n' : 'q'}" title="${esc(a.engine)}：${AI_TEXT[a.state]}">${a.state === 'named' ? '✓' : a.state === 'not' ? '✗' : '–'}</span>`).join('')}</div>`;
-  })
-  .join('')}</div>`);
+  // ② 現在的位置（12-02 小積木試過名次刻度圖，嫌太籠統 → 回到表格，留「Google 前面是誰」）
+  const pos = section('position', '現在的位置', 'Google 第一頁和三家 AI 有沒有推你',
+    `<table><thead><tr><th>關鍵字</th><th>Google</th><th>Google 前面是誰</th>${ENGINES.map((e) => `<th>${e}</th>`).join('')}</tr></thead><tbody>${kws
+      .map((k) => `<tr><td class="b">${esc(k.keyword)}</td><td class="nowrap">${rankText(k.rank)}</td><td>${esc(k.top.filter((t) => !t.isSelf && !t.isPlatform && (typeof k.rank !== 'number' || t.rank < k.rank)).slice(0, 3).map((t) => t.domain).join('、') || '—')}</td>${k.ai
+        .map((a) => `<td class="nowrap ${a.state === 'named' ? 'y' : a.state === 'not' ? 'n' : 'muted'}">${AI_TEXT[a.state]}</td>`)
+        .join('')}</tr>`)
+      .join('')}</tbody></table>`);
 
-  // ③ 大方向：圖示卡，一句話，依據收起來
+  // ③ 大方向（12-02 試過圖示卡＋一句話，嫌太少 → 回到完整文字，保留圖示）
   const dirs = plan.directions?.length
-    ? section('directions', '大方向', '3～6 個月',
-        `<div class="dirs">${plan.directions
+    ? section('directions', '大方向', '3～6 個月，每條附這次查到的依據',
+        `<ol class="dirs">${plan.directions
           .map((d) => {
             const [, color, svg] = dirIcon(d.title);
-            return `<div class="dir"><span class="ring" style="background:${color}1f;color:${color}"><svg viewBox="0 0 48 48" width="34" height="34" aria-hidden="true">${svg}</svg></span><b>${esc(d.title)}</b><p>${esc(d.why.split('。')[0])}。</p><details><summary>依據</summary>${d.evidence.length ? `<ul>${d.evidence.map((e) => `<li>${esc(e)}</li>`).join('')}</ul>` : ''}<p>三個月後看：${esc(d.check)}</p></details></div>`;
+            return `<li><span class="ring sm" style="background:${color}1f;color:${color}"><svg viewBox="0 0 48 48" width="26" height="26" aria-hidden="true">${svg}</svg></span><div><b>${esc(d.title)}</b><p>${esc(d.why)}${/心得|口碑|社群/.test(d.title) && forum.length ? ` <a href="#forum">看網友在問什麼 ↓</a>` : ''}</p>${d.evidence.length ? `<ul class="muted">${d.evidence.map((e) => `<li>${esc(e)}</li>`).join('')}</ul>` : ''}<p class="muted">三個月後看：${esc(d.check)}</p></div></li>`;
           })
-          .join('')}</div>`)
+          .join('')}</ol>`)
     : '';
 
-  // ④ 改善細項（12-02 原本叫「這個月要改的」，是照 Relove 手寫版取的，不精準）：每頁幾項的長條圖＋只列「高」
+  // ④ 改善細項（12-02 原本叫「這個月要改的」，是照 Relove 手寫版取的，不精準）
   const names = new Map(plan.pageWords.filter((w) => w.currentTitle).map((w) => [w.url, pageName({ title: w.currentTitle, url: w.url })]));
   const groups = new Map<string, LinePlan['todos']>();
   // 「https://x.com」跟「https://x.com/」是同一頁
@@ -133,12 +130,14 @@ ${kws
     }
   };
   const pageLabel = (url: string, ts: LinePlan['todos']) => names.get(url) ?? (otherSite(url) ? `外部媒體（${otherSite(url)}）` : pagePath(url) === '首頁' ? '首頁' : ts[0]?.line && ts[0].line !== '全部' ? `${ts[0].line}的頁` : pagePath(url));
-  const bars = [...groups.entries()].map(([url, ts]) => ({ url, label: pageLabel(url, ts), ts })).sort((a, b) => b.ts.length - a.ts.length);
-  const maxBar = Math.max(1, ...bars.map((b) => b.ts.length));
-  const high = plan.todos.filter((t) => t.priority === '高').slice(0, 6);
-  const todos = section('todos', '改善細項', `共 ${plan.todos.length} 項，完整清單在 Excel`,
-    `<ul class="hbars">${bars.map((b) => `<li><span class="lb">${link(b.url, b.label)}</span><span class="track"><i style="width:${(b.ts.length / maxBar) * 100}%"></i></span><b>${b.ts.length}</b></li>`).join('')}</ul>
-${high.length ? `<h3>先做這幾項</h3><ol class="top">${high.map((t) => `<li><b>${esc(t.todo)}</b><span class="muted">${esc(pageLabel(t.url.replace(/\/+$/, ''), [t]))}・${esc(t.role)}</span></li>`).join('')}</ol>` : ''}`);
+  const tone = (p: string) => (p === '高' ? 'hi' : p === '中' ? 'mid' : 'lo');
+  // 12-02 試過長條圖＋只列「高」，他要還原 → 照頁面分，全部列
+  const todos = section('todos', '改善細項', '照頁面分，點頁名開那一頁',
+    [...groups.entries()]
+      .map(([url, ts]) => `<h3>${link(url, `${pageLabel(url, ts)} ↗`)}</h3><ul class="todos">${ts
+        .map((t) => `<li><span class="tag ${tone(t.priority)}">${esc(t.priority)}</span><div><b>${esc(t.todo)}</b>${t.suggest ? `<p class="muted">草稿：${esc(t.suggest)}</p>` : ''}</div><span class="muted">${esc(t.role)}</span></li>`)
+        .join('')}</ul>`)
+      .join(''));
 
   const forumSec = section('forum', '網友在問什麼', '照平台分；點標題看原文', planForumHtml(forum, logos));
 
@@ -167,15 +166,12 @@ h3{font-size:16px;margin:18px 0 6px}a{color:var(--ink);text-decoration:underline
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px;display:flex;flex-direction:column;gap:6px}.cap{font-weight:600;color:var(--ink2)}.card>b{font-size:40px;line-height:1.1}.card .meter{flex:none}.card small{font-size:16px;font-weight:400;color:var(--ink3)}
 .meter,.track{display:block;height:10px;background:#eef0f4;border-radius:5px;overflow:hidden;flex:1}.meter i,.track i{display:block;height:100%;background:var(--gold);border-radius:5px}
 .eng{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--ink2)}.eng span:first-child{width:78px}
-.pos .prow{display:grid;grid-template-columns:130px minmax(0,1fr) repeat(3,64px);align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--line)}.pos .head{border:0;padding-top:0;color:var(--ink3);font-size:13px}
-.kw{font-weight:600}.scale{position:relative;height:26px;margin:0 18px 0 14px}.scale i{position:absolute;transform:translateX(-50%);font-style:normal}.scale .line{position:absolute;left:0;right:0;top:12px;height:2px;background:var(--line)}
-.dot{position:absolute;top:0;transform:translateX(-50%);width:26px;height:26px;border-radius:50%;background:var(--gold);color:#3a2a00;font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center}.scale.none{color:var(--ink3);font-size:14px;line-height:26px}
-.ai{text-align:center;font-weight:700}.ai.y{color:var(--ok)}.ai.n{color:var(--fail)}.ai.q{color:var(--ink3)}.head .ai{font-weight:400}
-@media(max-width:640px){.pos .prow{grid-template-columns:90px minmax(0,1fr) repeat(3,34px)}.head .ai{font-size:11px}}
-.dirs{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}.dir{background:var(--paper);border-radius:12px;padding:16px}.dir b{display:block;margin-top:10px;font-size:16px;line-height:1.4}.dir p{margin:6px 0 0;color:var(--ink2);font-size:15px}.dir ul{margin:6px 0;padding-left:18px;font-size:14px;color:var(--ink3)}
 .ring{width:60px;height:60px;border-radius:50%;display:flex;align-items:center;justify-content:center}
-ul.hbars{list-style:none;margin:0;padding:0}ul.hbars li{display:grid;grid-template-columns:180px minmax(0,1fr) 30px;align-items:center;gap:10px;padding:5px 0}ul.hbars b{text-align:right}.lb{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px}
-ol.top{margin:0;padding-left:22px}ol.top li{padding:6px 0;border-bottom:1px solid var(--line)}ol.top li:last-child{border:0}ol.top b{display:block;font-weight:600}
+.b{font-weight:600}.nowrap{white-space:nowrap}
+table{width:100%;border-collapse:collapse;font-size:15px}th{text-align:left;font-weight:500;color:var(--ink3);font-size:14px;padding:6px 10px;border-bottom:1px solid var(--line)}td{padding:8px 10px;border-top:1px solid var(--line);vertical-align:top}
+ol.dirs{list-style:none;margin:0;padding:0}ol.dirs>li{display:flex;gap:14px;padding:12px 0;border-top:1px solid var(--line)}ol.dirs>li:first-child{border:0;padding-top:0}ol.dirs p{margin:4px 0;color:var(--ink2)}ol.dirs ul{margin:4px 0;padding-left:18px}.ring.sm{width:44px;height:44px;flex:none}
+ul.todos{list-style:none;margin:0;padding:0}ul.todos li{display:grid;grid-template-columns:44px 1fr auto;gap:12px;align-items:baseline;padding:8px 0;border-bottom:1px solid var(--line)}ul.todos li:last-child{border:0}ul.todos p{margin:2px 0 0}
+.tag{border-radius:999px;padding:1px 10px;font-size:13px;font-weight:700;justify-self:start}.hi{background:#b8342c1a;color:var(--fail)}.mid{background:#96590a26;color:var(--warn)}.lo{background:#eef0f4;color:var(--ink2)}
 .vs .vrow{display:grid;grid-template-columns:150px 70px minmax(0,1fr);gap:10px;align-items:baseline;padding:9px 0;border-top:1px solid var(--line)}.vs .vrow:first-child{border:0}.item{font-weight:600}.me{font-weight:700}.y{color:var(--ok)}.n{color:var(--fail)}.them{display:flex;flex-wrap:wrap;gap:4px 14px}
 .fgrid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:14px;margin-bottom:14px}@media(max-width:760px){.fgrid{grid-template-columns:1fr}}
 .fcard{border:1px solid var(--line);border-radius:12px;padding:14px}.kinds{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:10px;margin-top:10px}
