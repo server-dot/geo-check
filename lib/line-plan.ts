@@ -509,7 +509,7 @@ export async function runLinePlan(origin: string, brand: string, input: LinePlan
     const selfRead = okPages.find((x) => pathKey(x.url) === pathKey(url));
     const now = selfRead?.text ?? '';
     r.todos.map((t) => ({ ...t, on: alreadyOn(t.what, now) })).filter((t) => t.basis && !OTHERS.test(t.what) && !t.on.all && !(selfRead?.hasFaq && FAQ_TODO.test(t.what))).slice(0, 2).forEach((t) =>
-      todos.push({ priority: r.selfRank && r.selfRank <= 10 ? '高' : '中', line: p.line, keyword: p.keyword, category: '內容缺口', url, now: r.selfRank ? `Google 第 ${r.selfRank} 名` : 'Google 第一頁沒有你', todo: t.on.found.length > 0 ? `${t.what}（這頁已出現：${t.on.found.join('、')}，補沒寫到的）` : t.what, suggest: own ? '' : r.titleSuggestion, basis: `${t.basis}（比對：${r.rivals.map((x) => hostnameOf(x.url)).join('、')}）`, effort: '中', role: '文案', accept: '段落上線' }),
+      todos.push({ priority: r.selfRank && r.selfRank <= 10 ? '高' : '中', line: p.line, keyword: p.keyword, category: '內容缺口', url, now: r.selfRank ? `Google 第 ${r.selfRank} 名${r.top.some((x) => x.isSelf && new URL(x.url).pathname.replace(/\/+$/, '') === '') ? '（排上的是首頁）' : ''}` : 'Google 第一頁沒有你', todo: t.on.found.length > 0 ? `${t.what}（這頁已出現：${t.on.found.join('、')}，補沒寫到的）` : t.what, suggest: own ? '' : r.titleSuggestion, basis: `${t.basis}（比對：${r.rivals.map((x) => hostnameOf(x.url)).join('、')}）`, effort: '中', role: '文案', accept: '段落上線' }),
     );
   });
   for (const m of analysis?.contentMatch ?? []) {

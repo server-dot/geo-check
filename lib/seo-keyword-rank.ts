@@ -205,7 +205,10 @@ export async function checkKeyword(keyword: string, origin: string, brandName: s
   const mine = top.find((t) => t.isSelf);
   // 你最接近的那頁：有排名就是那頁；沒有就在你網站裡搜這個關鍵字，取第一筆；再沒有就首頁
   // opts.page：呼叫的人已經知道由哪頁負責，就不用再猜
-  let selfUrl = mine?.url ?? opts.page;
+  // 排上的是首頁：首頁本來就不會寫「黑巧克力怎麼挑」，拿首頁跟前幾名比會叫人在首頁塞教學（12-02 妮娜巧克力）。
+  // 呼叫的人有指定負責頁就比那頁——排上首頁不代表該改首頁
+  const isHome = (u: string) => { try { return new URL(u).pathname.replace(/\/+$/, '') === ''; } catch { return false; } };
+  let selfUrl = (mine && opts.page && isHome(mine.url) ? opts.page : mine?.url) ?? opts.page;
   if (!selfUrl) {
     const site = await googleOrganic(`site:${self} ${keyword}`);
     selfUrl = site?.find((o) => o.resolved && isSameSite(o.domain, self))?.url ?? origin;
