@@ -3,6 +3,7 @@ import { ACCESS_ERROR, loadAdminReport } from '@/lib/report-access';
 import { assertPublicUrl } from '@/lib/geo-url-guard';
 import { cleanPlan, suggestLines } from '@/lib/line-plan';
 import { getRun, isRunning, startLinePlan } from '@/lib/line-plan-runner';
+import { recheckNamedSelf } from '@/lib/geo-recommend-visibility';
 import { buildDirections } from '@/lib/line-plan-directions';
 import type { AuditJob } from '@/lib/geo-audit-jobs';
 import { MAX_LINE_KEYWORDS, MAX_NAMED_RIVALS, type LinePlan, type LinePlanInput } from '@/lib/line-plan-types';
@@ -14,7 +15,17 @@ import { isSameSite, hostnameOf } from '@/lib/geo-brand-visibility';
 export const maxDuration = 300;
 
 // 畫面用不到 AI 回答全文，輪詢不帶；大方向要用全文，在這裡先算好
-const lite = (p: LinePlan | null | undefined, report: Partial<AuditJob>) => (p ? { ...cleanPlan(p), analysis: null, directions: buildDirections(p, report) } : null);
+const lite = (p: LinePlan | null | undefined, report: Partial<AuditJob>) => (p ? { ...cleanPlan(recheck(p, report.url)), analysis: null, directions: buildDirections(p, report) } : null);
+// 舊清單存的「AI 有沒有推你」是當時的比對規則算的（12-02 妮娜巧克力品牌名帶 &#x27; 比不到），讀出時再看一次
+function recheck(p: LinePlan, url?: string): LinePlan {
+  const rv = p.analysis && url ? recheckNamedSelf({ recommendVisibility: p.analysis, url }).recommendVisibility : null;
+  if (!rv || rv === p.analysis) return p;
+  const keywords = p.keywords.map((k) => {
+    const q = rv.questions.find((x) => x.question === k.keyword);
+    return { ...k, ai: k.ai.map((a) => (a.state === 'not' && q?.results.find((r) => r.engine.startsWith(a.engine.replace(' AI 摘要', '')))?.namedSelf ? { ...a, state: 'named' as const } : a)) };
+  });
+  return { ...p, analysis: rv, keywords };
+}
 const deny = (k: keyof typeof ACCESS_ERROR) => NextResponse.json({ error: ACCESS_ERROR[k][1] }, { status: ACCESS_ERROR[k][0] });
 
 export async function GET(req: NextRequest) {

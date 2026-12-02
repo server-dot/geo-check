@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSessionUser } from '@/lib/auth';
 import { getAuditHistory, listAuditHistory } from '@/lib/audit-history';
+import { recheckNamedSelf } from '@/lib/geo-recommend-visibility';
 
 // 檢測紀錄（只看得到自己的）
 //   GET            → { items: [{ id, kind, url, createdAt, finishedAt }] }，新的在前
@@ -12,7 +13,7 @@ export async function GET(req: NextRequest) {
   if (id) {
     const rec = await getAuditHistory(id, user.email).catch(() => null);
     if (!rec) return NextResponse.json({ error: '找不到這份檢測紀錄' }, { status: 404 });
-    return NextResponse.json({ ...(rec.data as object), finishedAt: rec.item.finishedAt }, { headers: { 'Cache-Control': 'no-store' } });
+    return NextResponse.json({ ...recheckNamedSelf(rec.data as { url?: string }), finishedAt: rec.item.finishedAt }, { headers: { 'Cache-Control': 'no-store' } });
   }
   const items = await listAuditHistory(user.email).catch(() => []);
   return NextResponse.json({ items }, { headers: { 'Cache-Control': 'no-store' } });

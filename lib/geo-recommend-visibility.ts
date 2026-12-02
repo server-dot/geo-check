@@ -1,4 +1,4 @@
-import { runVisibilityQueries, hostnameOf, isSameSite, guessBrandName, type VisibilityAnswer } from './geo-brand-visibility';
+import { runVisibilityQueries, hostnameOf, isSameSite, guessBrandName, cleanBrandName, type VisibilityAnswer } from './geo-brand-visibility';
 import type { RealQuestionSource } from './geo-real-questions';
 import { SITE_URL } from '@/lib/site';
 import type { ContentMatch } from './geo-content-match';
@@ -546,7 +546,7 @@ function adviceFor(a: VisibilityAnswer, namedSelf: boolean): string {
 // 除了整串，也拿開頭的英文字跟第一段（空白／｜前）去比。太短的（<3 字）不算，
 // 「HH」這種兩個字母會誤中一堆東西，那種靠下面的引用標記判。
 export function brandTokens(brandName: string): string[] {
-  const full = brandName.trim().toLowerCase();
+  const full = cleanBrandName(brandName.trim()).toLowerCase();
   const out = new Set<string>();
   if (full.length >= 2) out.add(full);
   const latin = full.match(/^[a-z0-9][a-z0-9\-]{2,}/)?.[0];
@@ -556,7 +556,28 @@ export function brandTokens(brandName: string): string[] {
   if (head && (head.length >= 3 || (head.length === 2 && /^[\u4e00-\u9fff]{2}$/.test(head)))) out.add(head);
   // 「康寶 Knorr」後面的英文名也要比
   for (const w of full.match(/[a-z][a-z0-9\-]{3,}/g) ?? []) out.add(w);
+  // 英文黏著中文（「Cona's妮娜巧克力」）：AI 常只寫中文那段，也拿去比
+  const glued = full.match(/^[a-z0-9][a-z0-9&.'’\-]*([\u4e00-\u9fff]{3,6})$/)?.[1];
+  if (glued) out.add(glued);
   return [...out];
+}
+
+// 舊報告存的 namedSelf 是當時的比對規則算的；讀出時用現在的規則再看一次正文有沒有點名（只會從沒有改成有）
+export function recheckNamedSelf<T extends { recommendVisibility?: RecommendVisibility | null; url?: string }>(data: T): T {
+  const rv = data.recommendVisibility;
+  if (!rv?.brandName || !data.url) return data;
+  const domain = hostnameOf(data.url);
+  let changed = 0;
+  const questions = rv.questions.map((q) => ({
+    ...q,
+    results: q.results.map((r) => {
+      if (r.namedSelf || !namesSelfInText(r.answer, rv.brandName, domain)) return r;
+      changed++;
+      return { ...r, namedSelf: true, advice: adviceFor(r, true) };
+    }),
+  }));
+  if (!changed) return data;
+  return { ...data, recommendVisibility: { ...rv, questions, namedSelfCount: questions.reduce((n, q) => n + q.results.filter((r) => r.namedSelf).length, 0) } };
 }
 
 export function mentionsSelf(

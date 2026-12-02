@@ -184,10 +184,21 @@ function firstSegment(text: string): string {
 // 猜出來的「品牌名」其實是句廣告詞。JSON-LD 的 Organization/LocalBusiness.name 是站方明確
 // 標記給機器看的機構名，順序通常才是「品牌在前」，可信度高於 <title>，優先使用。
 export function guessBrandName(title: string, orgName?: string): string {
-  const org = orgName?.trim() ? firstSegment(orgName) : '';
+  const org = orgName?.trim() ? cleanBrandName(firstSegment(orgName)) : '';
   if (org && !isGenericName(org)) return org;
-  const t = firstSegment(title);
+  const t = cleanBrandName(firstSegment(title));
   return isGenericName(t) ? '' : t;
+}
+
+// 12-02 妮娜巧克力：JSON-LD 機構名是「Cona&#x27;s妮娜巧克力官方線上購物」，撇號沒還原、後面黏著「官方線上購物」，
+// AI 寫「妮娜巧克力」比不到，明明有推卻判成沒推。還原 HTML 字元、拿掉結尾的「官方線上購物／官網」這類字。
+export function cleanBrandName(name: string): string {
+  const decoded = name
+    .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d)))
+    .replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&');
+  const cut = decoded.replace(/\s*(官方)?(線上|网上|網路)?(購物網?|商城|網站|网站|官網|官网|旗艦店|門市|購物中心)\s*$/, '').trim();
+  return cut.length >= 2 ? cut : decoded.trim();
 }
 
 // 「主頁」「首頁」「官方網站」不是品牌名。11-11 康寶 knorr.com/tw 的 <title> 跟機構名都只寫「主頁」，
