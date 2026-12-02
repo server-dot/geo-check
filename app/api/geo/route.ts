@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { assertPublicUrl, guardedFetch, UnsafeUrlError } from '@/lib/geo-url-guard';
 import { LIMITS, clientIp, hoursLeft, releaseAuditSlot, takeDaily, tryAcquireAuditSlot } from '@/lib/rate-limit';
 import { getSessionUser, isAdmin } from '@/lib/auth';
+import { autoLinePlan } from '@/lib/line-plan-runner';
 import { reserveAudit, releaseAudit, type AuditKind } from '@/lib/quota';
 import {
   checkAiCrawlerAccess,
@@ -447,4 +448,5 @@ async function runGeo(jobId: string, origin: string, engine: EngineResult, start
     pageWords: crawl.pages.filter((p) => p.ok && !p.nonHtml).map((p) => p.mainTextLength),
     message: `完成，爬取 ${crawl.pages.length} 頁`,
   });
+  autoLinePlan(jobId);
 }

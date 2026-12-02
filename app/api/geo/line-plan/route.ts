@@ -1,20 +1,20 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { ACCESS_ERROR, loadAdminReport } from '@/lib/report-access';
 import { assertPublicUrl } from '@/lib/geo-url-guard';
-import { cleanPlan, runLinePlan, suggestLines } from '@/lib/line-plan';
+import { cleanPlan, suggestLines } from '@/lib/line-plan';
+import { getRun, isRunning, startLinePlan } from '@/lib/line-plan-runner';
 import { buildDirections } from '@/lib/line-plan-directions';
 import type { AuditJob } from '@/lib/geo-audit-jobs';
 import { MAX_LINE_KEYWORDS, MAX_NAMED_RIVALS, type LinePlan, type LinePlanInput } from '@/lib/line-plan-types';
-import { selfShortName } from '@/lib/geo-sentiment';
 import { isSameSite, hostnameOf } from '@/lib/geo-brand-visibility';
 
 // 產品線作戰清單：公司帳號才能用。
+// 公司帳號跑完 GEO 健檢會自動產生一份（lib/line-plan-runner.ts autoLinePlan）；這裡是換產品線重跑。
 // GET ?mode=lines 推估產品線（便宜模型一次）；其他＝目前狀態。POST 開始跑（背景跑，前端輪詢）。
 export const maxDuration = 300;
 
 // 畫面用不到 AI 回答全文，輪詢不帶；大方向要用全文，在這裡先算好
 const lite = (p: LinePlan | null | undefined, report: Partial<AuditJob>) => (p ? { ...cleanPlan(p), analysis: null, directions: buildDirections(p, report) } : null);
-const running = new Map<string, { step: string; error?: string; plan?: LinePlan }>();
 const deny = (k: keyof typeof ACCESS_ERROR) => NextResponse.json({ error: ACCESS_ERROR[k][1] }, { status: ACCESS_ERROR[k][0] });
 
 export async function GET(req: NextRequest) {
@@ -28,8 +28,8 @@ export async function GET(req: NextRequest) {
     const lines = await suggestLines(new URL(r.data.url!).origin, key, (req.nextUrl.searchParams.get('focus') ?? '').trim().slice(0, 16));
     return lines?.length ? NextResponse.json({ lines }) : NextResponse.json({ error: '讀不到網站或整理不出產品線，請稍後再試。' }, { status: 502 });
   }
-  const run = running.get(`${r.user.email}|${jobId}`);
-  return NextResponse.json({ running: !!run && !run.error && !run.plan, step: run?.step ?? '', error: run?.error ?? '', plan: lite(run?.plan ?? r.data.linePlan, r.data) });
+  const run = getRun(r.user.email, jobId);
+  return NextResponse.json({ running: isRunning(run), step: run?.step ?? '', error: run?.error ?? '', plan: lite(run?.plan ?? r.data.linePlan, r.data) });
 }
 
 export async function POST(req: NextRequest) {
@@ -42,9 +42,7 @@ export async function POST(req: NextRequest) {
   const jobId = typeof body.jobId === 'string' ? body.jobId : '';
   const r = await loadAdminReport(req, jobId);
   if (typeof r === 'string') return deny(r);
-  const key = `${r.user.email}|${jobId}`;
-  const cur = running.get(key);
-  if (cur && !cur.error && !cur.plan) return NextResponse.json({ error: '已經在跑了' }, { status: 409 });
+  if (isRunning(getRun(r.user.email, jobId))) return NextResponse.json({ error: '已經在跑了' }, { status: 409 });
   const apiKey = process.env.OPENROUTER_API_KEY;
   if (!apiKey || !process.env.BRIGHTDATA_API_KEY) return NextResponse.json({ error: '搜尋服務沒有設定' }, { status: 503 });
   const origin = new URL(r.data.url!).origin;
@@ -72,23 +70,6 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: `${name} 的網址不正確` }, { status: 400 });
     }
   }
-  const brand = selfShortName(r.data.recommendCandidates?.input.brandName ?? r.data.recommendVisibility?.brandName ?? host);
-  const base = {
-    input: r.data.recommendCandidates?.input ?? { brandName: brand, title: r.data.engine?.visibility?.title ?? '', description: '', h1: [], leadParagraphs: [], preview: '' },
-    brandChecks: r.data.engine?.brandVisibility ?? [],
-    insights: r.data.brandInsights ?? null,
-  };
-  const state: { step: string; error?: string; plan?: LinePlan } = { step: '開始…' };
-  running.set(key, state);
-  void runLinePlan(origin, brand, { picks, rivals }, base, apiKey, (s) => (state.step = s))
-    .then(async (plan) => {
-      await r.save({ linePlan: plan });
-      state.plan = plan;
-    })
-    .catch((e) => {
-      console.error('line-plan', e);
-      state.error = '跑到一半出錯了，請稍後再試。';
-    })
-    .finally(() => setTimeout(() => running.get(key) === state && running.delete(key), 10 * 60_000));
+  startLinePlan(r.user.email, jobId, r.data, r.save, { picks, rivals }, apiKey);
   return NextResponse.json({ ok: true });
 }

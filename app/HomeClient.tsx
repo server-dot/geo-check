@@ -3704,7 +3704,7 @@ export default function HomeClient({
 
             {reportKind === "geo" && me?.admin && reportJobId && (
               <div className="mt-12">
-                <DashSection id="line-plan" title="作戰清單（內部）" desc="選產品線，查 Google 和三家 AI，列出要做什麼。只有公司帳號看得到">
+                <DashSection id="line-plan" title="作戰清單（內部）" desc="健檢跑完自動挑產品線，查 Google 和三家 AI，列出要做什麼。只有公司帳號看得到">
                   <LinePlan jobId={reportJobId} />
                 </DashSection>
               </div>
