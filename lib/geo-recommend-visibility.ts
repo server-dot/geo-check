@@ -562,16 +562,31 @@ export function brandTokens(brandName: string): string[] {
   return [...out];
 }
 
+// AI 抽名字時說「這是你」的名字，跟你的品牌名對得上（一個包含另一個）才採用：
+// 12-02 妮娜巧克力那份 AI 也把金莎、歐維氏說成是你，只看 AI 會多出假的「有推」
+function aiSelfNames(rv: { brandName: string; names: RecommendedName[] }): { name: string; answers: number[] }[] {
+  const full = cleanBrandName(rv.brandName).toLowerCase();
+  const keys = brandTokens(rv.brandName);
+  return rv.names
+    .filter((n) => n.isSelf)
+    .map((n) => ({ name: n.name.trim().toLowerCase(), answers: n.answers ?? [] }))
+    .filter((n) => n.name.length >= 2 && (full.includes(n.name) || keys.some((k) => n.name.includes(k))));
+}
+
 // 舊報告存的 namedSelf 是當時的比對規則算的；讀出時用現在的規則再看一次正文有沒有點名（只會從沒有改成有）
 export function recheckNamedSelf<T extends { recommendVisibility?: RecommendVisibility | null; url?: string }>(data: T): T {
   const rv = data.recommendVisibility;
   if (!rv?.brandName || !data.url) return data;
   const domain = hostnameOf(data.url);
+  const ai = aiSelfNames(rv);
   let changed = 0;
+  let idx = 0;
   const questions = rv.questions.map((q) => ({
     ...q,
     results: q.results.map((r) => {
-      if (r.namedSelf || !namesSelfInText(r.answer, rv.brandName, domain)) return r;
+      const i = idx++;
+      const byAi = ai.some((n) => n.answers.includes(i) && r.answer.toLowerCase().includes(n.name));
+      if (r.namedSelf || !(byAi || namesSelfInText(r.answer, rv.brandName, domain))) return r;
       changed++;
       return { ...r, namedSelf: true, advice: adviceFor(r, true) };
     }),
@@ -669,6 +684,7 @@ export async function runRecommendVisibility(
   // 只靠引用標記算「點名你」的回答，用抽出來的名字再確認一次（抽名字失敗就維持原判斷）
   if (names.length > 0) {
     const selfAnswers = new Set(names.filter((n) => n.isSelf).flatMap((n) => n.answers));
+    const ai = aiSelfNames({ brandName: input.brandName, names });
     let i = 0;
     for (const q of questionsWithAnswers) {
       for (const r of q.results) {
@@ -676,6 +692,10 @@ export async function runRecommendVisibility(
         if (r.namedSelf && !namesSelfInText(r.answer, input.brandName, domain) && !selfAnswers.has(idx)) {
           r.namedSelf = false;
           r.advice = adviceFor(r, false);
+        }
+        else if (!r.namedSelf && ai.some((n) => n.answers.includes(idx) && r.answer.toLowerCase().includes(n.name))) {
+          r.namedSelf = true;
+          r.advice = adviceFor(r, true);
         }
       }
     }
