@@ -109,7 +109,7 @@ ${kws
           .join('')}</div>`)
     : '';
 
-  // ④ 這個月要改的：每頁幾項的長條圖＋只列「高」
+  // ④ 改善細項（12-02 原本叫「這個月要改的」，是照 Relove 手寫版取的，不精準）：每頁幾項的長條圖＋只列「高」
   const names = new Map(plan.pageWords.filter((w) => w.currentTitle).map((w) => [w.url, pageName({ title: w.currentTitle, url: w.url })]));
   const groups = new Map<string, LinePlan['todos']>();
   // 「https://x.com」跟「https://x.com/」是同一頁
@@ -136,7 +136,7 @@ ${kws
   const bars = [...groups.entries()].map(([url, ts]) => ({ url, label: pageLabel(url, ts), ts })).sort((a, b) => b.ts.length - a.ts.length);
   const maxBar = Math.max(1, ...bars.map((b) => b.ts.length));
   const high = plan.todos.filter((t) => t.priority === '高').slice(0, 6);
-  const todos = section('todos', '這個月要改的', `共 ${plan.todos.length} 項，完整清單在 Excel`,
+  const todos = section('todos', '改善細項', `共 ${plan.todos.length} 項，完整清單在 Excel`,
     `<ul class="hbars">${bars.map((b) => `<li><span class="lb">${link(b.url, b.label)}</span><span class="track"><i style="width:${(b.ts.length / maxBar) * 100}%"></i></span><b>${b.ts.length}</b></li>`).join('')}</ul>
 ${high.length ? `<h3>先做這幾項</h3><ol class="top">${high.map((t) => `<li><b>${esc(t.todo)}</b><span class="muted">${esc(pageLabel(t.url.replace(/\/+$/, ''), [t]))}・${esc(t.role)}</span></li>`).join('')}</ol>` : ''}`);
 

@@ -35,7 +35,7 @@ function RivalSummary({ plan }: { plan: Plan }) {
   );
 }
 
-// 作戰清單版面（11-30）：大方向 → 這個月要改的（照頁面分）→ 現在的位置 → 跟對手網站比；每塊同一種卡片和標題
+// 作戰清單版面（11-30）：大方向 → 改善細項（照頁面分）→ 現在的位置 → 跟對手網站比；每塊同一種卡片和標題
 function Section({ title, note, children }: { title: string; note?: string; children: React.ReactNode }) {
   return (
     <section className="rounded-xl border border-line bg-card px-5 py-4">
@@ -285,7 +285,7 @@ export function LinePlan({ jobId }: { jobId: string }) {
             </Section>
           )}
 
-          <Section title="這個月要改的" note="照頁面分，點頁名開那一頁">
+          <Section title="改善細項" note="照頁面分，點頁名開那一頁">
             <TodoGroups plan={plan} />
           </Section>
 
