@@ -3,6 +3,7 @@ import { assertPublicUrl } from './geo-url-guard';
 import { chromePath } from './wcag-shots';
 
 // 91APP、Shopline 這類網站的選單是網頁程式畫的，直接抓首頁只拿到十幾個連結（12-02 妮娜巧克力只抓到 1 條產品線）。
+// 正式站的瀏覽器用沒權限的 shot 帳號跑，要給它自己的資料夾（跟截圖分開，免得兩個同時開互鎖）。
 // 這時開瀏覽器、讓網頁程式跑完再拿整頁 HTML。每個請求都先過 assertPublicUrl；沒有瀏覽器就回 null。
 let busy: Promise<unknown> = Promise.resolve();
 export function renderedHtml(url: string): Promise<string | null> {
@@ -15,7 +16,7 @@ async function render(url: string): Promise<string | null> {
   const executablePath = chromePath();
   if (!executablePath) return null;
   const { default: puppeteer } = await import('puppeteer-core');
-  const browser = await puppeteer.launch({ executablePath, headless: true, env: { PATH: process.env.PATH ?? '', HOME: tmpdir() }, args: ['--disable-extensions', '--disable-background-networking', '--disable-dev-shm-usage', '--mute-audio'], timeout: 20_000 });
+  const browser = await puppeteer.launch({ executablePath, headless: true, ...(process.env.WCAG_CHROME_DATA ? { userDataDir: `${process.env.WCAG_CHROME_DATA}-render` } : {}), env: { PATH: process.env.PATH ?? '', HOME: tmpdir() }, args: ['--disable-extensions', '--disable-background-networking', '--disable-dev-shm-usage', '--mute-audio'], timeout: 20_000 });
   try {
     const page = await browser.newPage();
     await page.setViewport({ width: 1280, height: 900 });
