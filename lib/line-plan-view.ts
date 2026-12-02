@@ -68,9 +68,10 @@ const ratio = (t: string) => {
   return m ? { a: +m[1], b: +m[2], r: +m[1] / +m[2] } : null;
 };
 export type RivalWho = { name: string; url: string; text: string };
-export function rivalSentences(plan: LinePlan): { gaps: { who: RivalWho[]; say: string }[]; strong: string[] } {
-  const gaps: { who: RivalWho[]; say: string }[] = [];
+export function rivalSentences(plan: LinePlan): { gaps: { item: string; who: RivalWho[]; say: string }[]; strong: string[]; strongItems: string[] } {
+  const gaps: { item: string; who: RivalWho[]; say: string }[] = [];
   const strong: string[] = [];
+  const strongItems: string[] = [];
   for (const row of plan.rivals) {
     const say = SAY[row.item];
     if (!say) continue;
@@ -79,16 +80,22 @@ export function rivalSentences(plan: LinePlan): { gaps: { who: RivalWho[]; say: 
     const mine = ratio(row.self);
     if (!mine) {
       const has = cells.filter((c) => !NONE.has(c.text));
-      if (NONE.has(row.self) && has.length) gaps.push({ who: has, say: say[0].replace('{x}', has[0].text.split(/[／、]/).slice(0, 3).join('、')) });
-      else if (!NONE.has(row.self) && !has.length) strong.push(say[1]);
+      if (NONE.has(row.self) && has.length) gaps.push({ item: row.item, who: has, say: say[0].replace('{x}', has[0].text.split(/[／、]/).slice(0, 3).join('、')) });
+      else if (!NONE.has(row.self) && !has.length) {
+        strong.push(say[1]);
+        strongItems.push(row.item);
+      }
       continue;
     }
     const nums = cells.map((c) => ({ ...c, v: ratio(c.text) })).filter((c) => c.v && c.v.b >= 3);
     const higher = nums.filter((c) => c.v!.r - mine.r >= 0.2);
-    if (higher.length && higher.length * 2 >= nums.length) gaps.push({ who: higher, say: say[0] });
-    else if (mine.a > 0 && nums.length && nums.every((c) => mine.r - c.v!.r >= 0.2)) strong.push(say[1]);
+    if (higher.length && higher.length * 2 >= nums.length) gaps.push({ item: row.item, who: higher, say: say[0] });
+    else if (mine.a > 0 && nums.length && nums.every((c) => mine.r - c.v!.r >= 0.2)) {
+      strong.push(say[1]);
+      strongItems.push(row.item);
+    }
   }
-  return { gaps, strong };
+  return { gaps, strong, strongItems };
 }
 
 // ── 其他 ─────────────────────────────
