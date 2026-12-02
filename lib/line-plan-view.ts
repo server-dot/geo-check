@@ -15,14 +15,14 @@ export const FORUM_KINDS = [
 export type ForumKindId = (typeof FORUM_KINDS)[number]['id'];
 
 // 「[請益] 電商訂單管理系統」「#發問Line有電話客服嗎？」→ 去掉版上的分類標記
-export const cleanForumTitle = (title: string) => title.replace(/^\s*(?:\[[^\]]*\]|【[^】]*】|#\S{2}(?=\S))\s*/, '').trim() || title;
+export const cleanForumTitle = (title: string) => title.replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d))).replace(/^\s*(?:\[[^\]]*\]|【[^】]*】|#\S{2}(?=\S))\s*/, '').trim() || title;
 export const forumKind = (title: string) => FORUM_KINDS.find((k) => k.test?.test(cleanForumTitle(title))) ?? FORUM_KINDS[FORUM_KINDS.length - 1];
 
 export interface PlanForumPost extends RealQuestionSource {
-  line: string; // 哪條產品線（看標題含哪條線的字）；對不到的歸「其他」
+  line: string; // 哪條產品線（看標題含哪條線的字）；對不到的是空字串
 }
 
-// 這幾條產品線的網友發問：作戰清單跑的時候照產品線搜到的，加上報告「網友相關問題」裡標題提到這幾條線用字的
+// 網友發問：作戰清單跑的時候照產品線搜到的，加上報告「網友相關問題」那份
 export function planForum(plan: LinePlan, reportForum: RealQuestionSource[] = []): PlanForumPost[] {
   const lines = [...new Set(plan.keywords.map((k) => k.line))].map((line) => ({
     line,
@@ -34,13 +34,20 @@ export function planForum(plan: LinePlan, reportForum: RealQuestionSource[] = []
   for (const l of lines) l.words = l.words.filter((w) => count.get(w) === 1);
   const lineOf = (title: string) => lines.find((l) => l.words.some((w) => title.includes(w)))?.line;
   const out = new Map<string, PlanForumPost>(); // 同一個標題只留一則（同一篇在不同看板）
-  for (const f of plan.forum) if (!out.has(f.title)) out.set(f.title, { site: f.site, title: f.title, link: f.link, line: lineOf(f.title) ?? lineOf(f.question) ?? '其他' });
-  for (const f of reportForum) {
-    const line = lineOf(f.title);
-    if (line && !out.has(f.title)) out.set(f.title, { ...f, line });
-  }
+  for (const f of plan.forum) if (!out.has(f.title)) out.set(f.title, { site: f.site, title: f.title, link: f.link, line: lineOf(f.title) ?? lineOf(f.question) ?? '' });
+  // 12-02 小積木嫌只有十幾則：報告「網友相關問題」那份全部列（本來就是搜這個品牌的品類搜到的），對得到產品線的標上線名
+  for (const f of reportForum) if (!out.has(f.title)) out.set(f.title, { ...f, line: lineOf(f.title) ?? '' });
   return [...out.values()];
 }
+
+export const FORUM_SITES: Record<string, { logo: string; color: string; small?: string }> = {
+  Dcard: { logo: 'dcard', color: '#0b6a94' },
+  PTT: { logo: 'ptt', color: '#303c54' },
+  Threads: { logo: 'threads', color: '#111111' },
+  Mobile01: { logo: 'mobile01', color: '#1f9a55' },
+  FB: { logo: 'fb', color: '#0866ff' },
+  BabyHome: { logo: 'babyhome', color: '#d9669b', small: '#ea80af' },
+};
 
 // ── 跟對手網站比 ─────────────────────────────
 // 11-30 小積木看表格、看兩句摘要都說看不懂 → 每條寫成「誰的網站有什麼、你沒有」，對手名字連到他那頁當例子，

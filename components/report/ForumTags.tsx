@@ -7,7 +7,7 @@
 
 import { useState, type ReactNode } from "react";
 import type { QuestionCandidates } from "./QuestionPicker";
-import { forumKind } from "@/lib/line-plan-view";
+import { FORUM_SITES, forumKind } from "@/lib/line-plan-view";
 
 type Forum = QuestionCandidates["forum"][number];
 
@@ -61,16 +61,8 @@ const KINDS: { id: string; label: string; color: string; icon: ReactNode }[] = [
   },
 ];
 
-// 平台用真正的 Logo（11-25 小積木），檔案在 public/forum。color 是長條的顏色；small＝官網只有 16px 的圖，縮小放在同色底上才不會糊
-const SITE: Record<string, { logo: string; color: string; small?: string }> = {
-  Dcard: { logo: "dcard", color: "#0b6a94" },
-  PTT: { logo: "ptt", color: "#303c54" },
-  Threads: { logo: "threads", color: "#111111" },
-  Mobile01: { logo: "mobile01", color: "#1f9a55" },
-  FB: { logo: "fb", color: "#0866ff" },
-  BabyHome: { logo: "babyhome", color: "#d9669b", small: "#ea80af" },
-};
-const siteOf = (s: string) => SITE[s] ?? { logo: "", color: "#5f6a80" };
+// 平台用真正的 Logo（11-25 小積木），檔案在 public/forum；名單在 lib/line-plan-view.ts（下載檔也用）
+const siteOf = (s: string): { logo: string; color: string; small?: string } => FORUM_SITES[s] ?? { logo: "", color: "#5f6a80" };
 
 // 「[請益] 電商訂單管理系統」「#發問Line有電話客服嗎？」→ 去掉版上的分類標記
 const clean = (f: Forum) => f.source.title.replace(/^\s*(?:\[[^\]]*\]|【[^】]*】|#\S{2}(?=\S))\s*/, "").trim() || f.question;
@@ -106,6 +98,8 @@ export function ForumTags({ candidates }: { candidates: QuestionCandidates }) {
 export function ForumBoard({ forum, empty, label }: { forum: Forum[]; empty: string; label?: (f: Forum) => string | undefined }) {
   const [pick, setPick] = useState<string | null>(null);
   const [open, setOpen] = useState<Set<string>>(new Set());
+  // 12-02 小積木：「還要分平台」→ 下面的清單可以照類型分或照平台分；上面兩張卡都能點來只看那一類／那個平台
+  const [by, setBy] = useState<"kind" | "site">("kind");
   if (forum.length === 0) return <p className="text-[15px] text-ink3">{empty}</p>;
 
   const groups = KINDS.map((k) => ({ ...k, list: forum.filter((f) => kindOf(f).id === k.id) }))
@@ -114,8 +108,28 @@ export function ForumBoard({ forum, empty, label }: { forum: Forum[]; empty: str
   const sites = [...new Set(forum.map((f) => f.source.site))]
     .map((s) => ({ s, n: forum.filter((f) => f.source.site === s).length }))
     .sort((a, b) => b.n - a.n);
-  const on = groups.some((g) => g.id === pick) ? pick : null;
   const max = sites[0].n;
+  type Group = { id: string; label: string; list: Forum[]; head: ReactNode };
+  const listGroups: Group[] =
+    by === "kind"
+      ? groups.map((g) => ({
+          id: g.id,
+          label: g.label,
+          list: g.list,
+          head: (
+            <span className="flex h-[56px] w-[56px] shrink-0 items-center justify-center rounded-full" style={{ background: `${g.color}1f`, color: g.color }}>
+              <svg viewBox="0 0 48 48" width="32" height="32" aria-hidden="true">
+                {g.icon}
+              </svg>
+            </span>
+          ),
+        }))
+      : sites.map(({ s }) => ({ id: `site:${s}`, label: s, list: forum.filter((f) => f.source.site === s), head: <SiteMark site={s} size={56} /> }));
+  const on = listGroups.some((g) => g.id === pick) ? pick : null;
+  const choose = (id: string, mode: "kind" | "site") => {
+    setBy(mode);
+    setPick(pick === id ? null : id);
+  };
 
   return (
     <div className="space-y-5">
@@ -128,7 +142,7 @@ export function ForumBoard({ forum, empty, label }: { forum: Forum[]; empty: str
                 key={g.id}
                 type="button"
                 aria-pressed={on === g.id}
-                onClick={() => setPick(on === g.id ? null : g.id)}
+                onClick={() => choose(g.id, "kind")}
                 className={`flex flex-col items-center rounded-xl border-2 px-3 py-4 text-center ${on === g.id ? "border-ink bg-paper" : "border-transparent bg-paper hover:border-line"}`}
               >
                 <span className="flex h-[76px] w-[76px] items-center justify-center rounded-full" style={{ background: `${g.color}1f`, color: g.color }}>
@@ -150,30 +164,54 @@ export function ForumBoard({ forum, empty, label }: { forum: Forum[]; empty: str
           <p className="text-[16px] font-bold text-ink">在哪裡問</p>
           <ul className="mt-4 space-y-3">
             {sites.map(({ s, n }) => (
-              <li key={s} className="flex items-center gap-3">
-                <SiteMark site={s} size={40} />
-                <span className="w-[78px] shrink-0 text-[15px] font-medium text-ink">{s}</span>
-                <span className="h-4 min-w-0 flex-1">
-                  <span className="block h-full rounded" style={{ width: `${(n / max) * 100}%`, background: siteOf(s).color }} />
-                </span>
-                <span className="w-[40px] shrink-0 text-right text-[15px] font-semibold tabular-nums text-ink">{n} 則</span>
+              <li key={s}>
+                <button
+                  type="button"
+                  aria-pressed={on === `site:${s}`}
+                  onClick={() => choose(`site:${s}`, "site")}
+                  className={`flex w-full items-center gap-3 rounded-lg border-2 p-1 text-left ${on === `site:${s}` ? "border-ink" : "border-transparent hover:border-line"}`}
+                >
+                  <SiteMark site={s} size={40} />
+                  <span className="w-[78px] shrink-0 text-[15px] font-medium text-ink">{s}</span>
+                  <span className="h-4 min-w-0 flex-1">
+                    <span className="block h-full rounded" style={{ width: `${(n / max) * 100}%`, background: siteOf(s).color }} />
+                  </span>
+                  <span className="w-[40px] shrink-0 text-right text-[15px] font-semibold tabular-nums text-ink">{n} 則</span>
+                </button>
               </li>
             ))}
           </ul>
         </div>
       </div>
 
-      {groups
+      <div className="flex items-center gap-2 text-[15px]">
+        <span className="text-ink3">清單照</span>
+        {(["kind", "site"] as const).map((m) => (
+          <button
+            key={m}
+            type="button"
+            aria-pressed={by === m}
+            onClick={() => {
+              setBy(m);
+              setPick(null);
+            }}
+            className={`rounded-full border px-3.5 py-1 ${by === m ? "border-ink bg-ink text-paper" : "border-line bg-card text-ink2 hover:border-ink"}`}
+          >
+            {m === "kind" ? "類型分" : "平台分"}
+          </button>
+        ))}
+      </div>
+
+      {listGroups
         .filter((g) => !on || g.id === on)
         .map((g) => (
           <div key={g.id} className="flex gap-5 rounded-xl border border-line bg-card p-5">
-            <span className="flex h-[56px] w-[56px] shrink-0 items-center justify-center rounded-full" style={{ background: `${g.color}1f`, color: g.color }}>
-              <svg viewBox="0 0 48 48" width="32" height="32" aria-hidden="true">
-                {g.icon}
-              </svg>
-            </span>
+            {g.head}
             <div className="min-w-0">
-              <p className="text-[16px] font-bold text-ink">{g.label}</p>
+              <p className="text-[16px] font-bold text-ink">
+                {g.label}
+                <span className="ml-2 text-[14px] font-normal text-ink3">{g.list.length} 則</span>
+              </p>
               <ul className="mt-2.5 flex flex-wrap gap-2.5">
                 {(on === g.id || open.has(g.id) ? g.list : g.list.slice(0, FIRST)).map((f) => (
                   <li key={f.source.link} className="max-w-full">
@@ -183,7 +221,7 @@ export function ForumBoard({ forum, empty, label }: { forum: Forum[]; empty: str
                       rel="noopener noreferrer"
                       className="plain-link inline-flex max-w-full items-center gap-2.5 rounded-full border border-line bg-paper py-1.5 pr-4 pl-1.5 text-[15px] text-ink hover:border-lime-dark"
                     >
-                      <SiteMark site={f.source.site} size={28} />
+                      {by === "kind" ? <SiteMark site={f.source.site} size={28} /> : <span className="shrink-0 rounded-full px-2 py-0.5 text-[13px]" style={{ background: `${kindOf(f).color}1f`, color: kindOf(f).color }}>{kindOf(f).label}</span>}
                       <span className="sr-only">{f.source.site}：</span>
                       {label?.(f) && <span className="shrink-0 rounded bg-inset px-1.5 text-[13px] text-ink2">{label(f)}</span>}
                       <span className="min-w-0">{clean(f)}</span>
