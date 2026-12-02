@@ -10,6 +10,7 @@ import { brandKeys, handleIsBrand } from './geo-owned-sources';
 import { classifySource } from './geo-source-type';
 import type { KeywordStatus, LineCandidate, LinePlan, LinePlanInput, MediaRow, PageRead, PageWord, PlanTodo, RivalRow, RivalSite, Tri } from './line-plan-types';
 import { pageName } from './line-plan-types';
+import { renderedHtml } from './rendered-html';
 
 // ── 產品線作戰清單（公司內部用）────────────────────────────
 // 11-23 小積木：Relove 臉部保養成效差，工具要說清楚「要做什麼」才打得上——頁面文字、文章、站內連結、
@@ -124,9 +125,16 @@ async function pool<T, R>(items: T[], n: number, fn: (t: T, i: number) => Promis
 }
 
 export async function suggestLines(origin: string, apiKey: string, focus = ''): Promise<LineCandidate[] | null> {
-  const html = await getHtml(origin, true);
+  let html = await getHtml(origin, true);
+  let links = html ? linksOf(html, origin) : [];
+  // 連結太少多半是選單靠網頁程式畫（91APP 等），開瀏覽器再抓一次
+  if (links.length < 20) {
+    const r = await renderedHtml(origin);
+    const more = r ? linksOf(r, origin) : [];
+    if (more.length > links.length) [html, links] = [r, more];
+  }
   if (!html) return null;
-  const links = linksOf(html, origin).slice(0, 160);
+  links = links.slice(0, 160);
   const prompt = `下面是一個台灣網站首頁上的連結。請整理成${focus ? `「${focus}」這一塊底下的 4～6 條細分線（其他類別一律不要列）` : '最多 6 條「產品線／服務線」'}，並替每條想客人會打進 Google 的字。
 
 網站標題：${norm(parse(html).querySelector('title')?.text ?? '')}

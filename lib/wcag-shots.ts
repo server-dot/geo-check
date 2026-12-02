@@ -9,7 +9,7 @@ import type { WcagExample } from './wcag-types';
 export interface Loc { tag: string; attrs: Record<string, string> }
 export interface ShotTarget { example: WcagExample; locs: { url: string; loc: Loc | null; detail: string; img: string }[]; checked?: boolean } // checked：出現的每一頁都開過、電腦和手機寬度都找過
 
-const chromePath = () => [process.env.WCAG_CHROME_PATH, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/chromium', '/usr/bin/google-chrome'].find((p) => p && existsSync(p));
+export const chromePath = () => [process.env.WCAG_CHROME_PATH, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/chromium', '/usr/bin/google-chrome'].find((p) => p && existsSync(p));
 
 let busy: Promise<unknown> = Promise.resolve();
 // 一次只開一個瀏覽器，免得吃光記憶體
