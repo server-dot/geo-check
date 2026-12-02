@@ -109,3 +109,102 @@ export const pagePath = (u: string) => {
 };
 export const rankText = (r: number | null | 'failed') => (r === 'failed' ? '查詢失敗' : r === null ? '第一頁沒有' : `第 ${r} 名`);
 export const AI_TEXT = { named: '✓ 有推', not: '✗ 沒推', failed: '查詢失敗', absent: '沒出摘要' } as const;
+
+// ── 網友在問什麼 → 建議（12-02 小積木：這塊要有自己的建議）──────────
+// 全用規則：看標題用字分類、數則數、找最常出現的詞，不叫 AI。每條附幾則原文當例子。
+export interface ForumAdvice {
+  title: string;
+  why: string;
+  examples: PlanForumPost[];
+}
+const STOP = /^(請問|請益|問題|討論|大家|什麼|甚麼|推薦|有沒|沒有|可以|一下|有人|嗎|呢|吧|好嗎|怎麼|如何|哪裡|哪家|今年|一個|這個|那個|你們|我們|自己|分享|看板|精華|第二|第三)$/;
+const cjk = (t: string) => (cleanForumTitle(t).match(/[一-鿿]+/g) ?? []).join(' ');
+// 最常出現的詞：3～4 個中文字優先（沒有才用 2 個字），至少出現在 4 則標題；短詞被長詞蓋掉就不列（「交換」被「交換禮物」蓋掉）
+export function forumTopics(forum: PlanForumPost[], skip: string[] = []): { word: string; posts: PlanForumPost[] }[] {
+  const count = new Map<string, Set<number>>();
+  forum.forEach((f, i) => {
+    const t = cjk(f.title);
+    for (let n = 2; n <= 4; n++)
+      for (let k = 0; k + n <= t.length; k++) {
+        const w = t.slice(k, k + n);
+        if (/\s/.test(w) || STOP.test(w) || skip.some((s) => s.includes(w))) continue;
+        (count.get(w) ?? count.set(w, new Set()).get(w)!).add(i);
+      }
+  });
+  const list = [...count.entries()].map(([word, ids]) => ({ word, n: ids.size, ids })).filter((x) => x.n >= 4);
+  const kept = list.filter((x) => !list.some((y) => y.word !== x.word && y.word.includes(x.word) && y.n >= x.n * 0.7));
+  // 兩個字的詞太籠統（「禮物」「聖誕」），有 3 個字以上的就先用
+  const long = kept.filter((x) => x.word.length >= 3);
+  return (long.length ? long : kept)
+    .sort((a, b) => b.n - a.n || b.word.length - a.word.length)
+    .slice(0, 3)
+    .map((x) => ({ word: x.word, posts: [...x.ids].map((i) => forum[i]) }));
+}
+
+export function forumAdvice(forum: PlanForumPost[], brand: string, lines: string[]): ForumAdvice[] {
+  if (forum.length < 3) return [];
+  const out: ForumAdvice[] = [];
+  const byKind = (id: ForumKindId) => forum.filter((f) => forumKind(f.title).id === id);
+  const lineHit = forum.filter((f) => f.line);
+
+  // 1. 網友最常聊的話題 → 寫成文章或專區
+  const topics = forumTopics(forum, [brand, ...lines.flatMap((l) => [l])]);
+  if (topics.length)
+    out.push({
+      title: `網友最常問「${topics.map((t) => t.word).join('」「')}」，寫成文章或專區回答`,
+      why: `${topics.map((t) => `「${t.word}」${t.posts.length} 則`).join('、')}。把這些問題的答案寫進文章或商品專區，連到對應商品頁；AI 和 Google 都會拿這種頁來回答。`,
+      examples: [...topics.map((t) => t.posts.find((p) => !topics.some((o) => o !== t && o.posts.includes(p))) ?? t.posts[0]), ...topics.flatMap((t) => t.posts)].filter((f, k, all) => all.indexOf(f) === k),
+    });
+
+  // 2. 想找推薦：網友正在問買哪家
+  const rec = byKind('recommend');
+  if (rec.length >= 3)
+    out.push({
+      title: `${rec.length} 則在問「推薦哪家」，讓真的買過的客人在這類討論出現`,
+      why: '這些討論串會被 AI 讀到。做試用、請買過的客人分享心得；品牌帳號回覆要標明身分，不要用假帳號。',
+      examples: rec,
+    });
+
+  // 3. 想知道怎麼做／怎麼挑 → 常見問題
+  const how = byKind('howto');
+  if (how.length >= 3)
+    out.push({
+      title: `${how.length} 則在問「怎麼挑、送什麼」，整理成常見問題`,
+      why: '把這些問題原樣當成常見問題的題目，答案放在商品頁或文章裡。',
+      examples: how,
+    });
+
+  // 4. 在意價格
+  const price = byKind('price');
+  if (price.length >= 2)
+    out.push({
+      title: `${price.length} 則在問價格、預算，商品頁把價位帶講清楚`,
+      why: '例如「500 元內」「1000 元左右」這種預算，商品頁或專區直接分價位列，網友和 AI 都比較好引用。',
+      examples: price,
+    });
+
+  // 5. 跟產品線直接有關的討論
+  if (lineHit.length)
+    out.push({
+      title: `${lineHit.length} 則直接在講${[...new Set(lineHit.map((f) => f.line))].slice(0, 3).join('、')}，先顧這幾串`,
+      why: `這些跟你的產品線最相關，${forum.filter((f) => f.title.includes(brand)).length ? '' : `目前都沒提到 ${brand}。`}優先看這幾串在問什麼、別家怎麼被推薦。`,
+      examples: lineHit,
+    });
+
+  // 6. 先經營哪個平台
+  const sites = [...new Set(forum.map((f) => f.site))].map((s) => ({ s, n: forum.filter((f) => f.site === s).length })).sort((a, b) => b.n - a.n);
+  if (sites.length >= 2 && sites[0].n >= forum.length * 0.25)
+    out.push({
+      title: `討論最多在 ${sites[0].s}（${sites[0].n} 則），先從這裡開始`,
+      why: `${sites.slice(0, 3).map((x) => `${x.s} ${x.n} 則`).join('、')}。人力有限時先顧討論最多的平台。`,
+      examples: forum.filter((f) => f.site === sites[0].s),
+    });
+  // 同一則不要在好幾條建議裡重複當例子
+  const used = new Set<string>();
+  return out.map((a) => {
+    // 第一條（熱門話題）每個詞各挑一則，其他條挑 3 則
+    const fresh = a.examples.filter((f) => !used.has(f.link)).slice(0, 3);
+    fresh.forEach((f) => used.add(f.link));
+    return { ...a, examples: fresh };
+  });
+}

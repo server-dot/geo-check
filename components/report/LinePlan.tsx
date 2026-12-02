@@ -5,12 +5,38 @@
 
 import { useEffect, useState } from "react";
 import { MAX_LINE_KEYWORDS, MAX_NAMED_RIVALS, estimateUsd, type LineCandidate, type LinePlan as BasePlan, pageName } from "@/lib/line-plan-types";
-import { AI_TEXT, pagePath, rankText, rivalSentences, type PlanForumPost } from "@/lib/line-plan-view";
+import { AI_TEXT, cleanForumTitle, forumAdvice, pagePath, rankText, rivalSentences, type PlanForumPost } from "@/lib/line-plan-view";
 import { ForumBoard } from "./ForumTags";
 
 type Plan = BasePlan & { forumPosts?: PlanForumPost[] };
 
 const TONE: Record<string, string> = { 高: "bg-fail/10 text-fail", 中: "bg-warn/15 text-warn", 低: "bg-inset text-ink2" };
+// 網友這塊的建議（12-02）：規則在 lib/line-plan-view.ts forumAdvice，下載的 HTML 也用
+function ForumAdviceList({ plan }: { plan: Plan }) {
+  const advice = forumAdvice(plan.forumPosts ?? [], plan.brand, [...new Set(plan.keywords.map((k) => k.line))]);
+  if (!advice.length) return null;
+  return (
+    <div className="mb-5 rounded-xl bg-paper px-5 py-4">
+      <p className="text-[16px] font-bold text-ink">建議</p>
+      <ol className="mt-2 list-decimal space-y-3 pl-5">
+        {advice.map((a) => (
+          <li key={a.title}>
+            <p className="font-semibold text-ink">{a.title}</p>
+            <p className="mt-0.5 text-[15px] text-ink2">{a.why}</p>
+            <p className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[14px]">
+              {a.examples.map((f) => (
+                <a key={f.link + f.title} href={f.link} target="_blank" rel="noopener noreferrer" className="report-table-link">
+                  {f.site}：{cleanForumTitle(f.title)} ↗
+                </a>
+              ))}
+            </p>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
 // 對手官網比較的句子規則在 lib/line-plan-view.ts（下載的 HTML 也用）
 function RivalSummary({ plan }: { plan: Plan }) {
   const { gaps, strong } = rivalSentences(plan);
@@ -322,6 +348,7 @@ export function LinePlan({ jobId }: { jobId: string }) {
 
           <div id="lp-forum" className="scroll-mt-6">
             <Section title="網友在問什麼" note="這幾條產品線，網友在論壇和社群問過的；點標題看原文">
+              <ForumAdviceList plan={plan} />
               <ForumBoard
                 forum={(plan.forumPosts ?? []).map((f) => ({ question: f.title, source: f }))}
                 label={(f) => (f.source as PlanForumPost).line}

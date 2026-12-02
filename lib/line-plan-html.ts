@@ -1,6 +1,6 @@
 import type { LinePlan } from './line-plan-types';
 import { pageName } from './line-plan-types';
-import { AI_TEXT, FORUM_KINDS, FORUM_SITES, cleanForumTitle, forumKind, pagePath, rankText, rivalSentences, type PlanForumPost } from './line-plan-view';
+import { AI_TEXT, FORUM_KINDS, FORUM_SITES, cleanForumTitle, forumAdvice, forumKind, type ForumAdvice, pagePath, rankText, rivalSentences, type PlanForumPost } from './line-plan-view';
 
 // 作戰清單「下載報告（HTML）」：一個檔案就能打開，不用登入、不連我們的網站。
 // 12-02 小積木：用戶可以選報告版（HTML）或 Excel。報告版「多點圖、不要細節到太誇張」：
@@ -34,7 +34,7 @@ function siteMark(site: string, px: number, logos: ForumLogos): string {
 
 const FORUM_FIRST = 8; // 每個平台先列幾則，其他收起來
 
-export function planForumHtml(forum: PlanForumPost[], logos: ForumLogos = {}): string {
+export function planForumHtml(forum: PlanForumPost[], logos: ForumLogos = {}, advice: ForumAdvice[] = []): string {
   if (!forum.length) return '<p class="muted">這次沒搜到網友發問（不代表沒人問）。</p>';
   const kinds = FORUM_KINDS.map((k) => ({ ...k, n: forum.filter((f) => forumKind(f.title).id === k.id).length }))
     .filter((k) => k.n > 0)
@@ -45,7 +45,10 @@ export function planForumHtml(forum: PlanForumPost[], logos: ForumLogos = {}): s
     const k = forumKind(f.title);
     return `<li><a class="pill" href="${esc(f.link)}" target="_blank" rel="noopener noreferrer"><span class="chip" style="background:${k.color}1f;color:${k.color}">${esc(k.label)}</span>${f.line ? `<span class="chip line">${esc(f.line)}</span>` : ''}<span>${esc(cleanForumTitle(f.title))}</span><span class="muted" aria-hidden="true">↗</span></a></li>`;
   };
-  return `<div class="fgrid">
+  const adv = advice.length
+    ? `<div class="fadv"><b>建議</b><ol>${advice.map((a) => `<li><b>${esc(a.title)}</b><p>${esc(a.why)}</p><ul class="pills">${a.examples.map(pill).join('')}</ul></li>`).join('')}</ol></div>`
+    : '';
+  return `${adv}<div class="fgrid">
 <div class="fcard"><b>網友在問什麼</b><div class="kinds">${kinds.map((k) => `<div class="kind"><span class="ring" style="background:${k.color}1f;color:${k.color}">${icon(k.id, 40)}</span><span>${esc(k.label)}</span><b>${k.n}<small> 則</small></b></div>`).join('')}</div></div>
 <div class="fcard"><b>在哪裡問</b><ul class="bars">${sites.map(({ s, n }) => `<li>${siteMark(s, 36, logos)}<span class="sn">${esc(s)}</span><span class="bar"><i style="width:${(n / max) * 100}%;background:${FORUM_SITES[s]?.color ?? '#5f6a80'}"></i></span><b>${n} 則</b></li>`).join('')}</ul></div>
 </div>
@@ -139,7 +142,7 @@ export function buildPlanHtml(plan: LinePlan, forum: PlanForumPost[], logos: For
         .join('')}</ul>`)
       .join(''));
 
-  const forumSec = section('forum', '網友在問什麼', '照平台分；點標題看原文', planForumHtml(forum, logos));
+  const forumSec = section('forum', '網友在問什麼', '照平台分；點標題看原文', planForumHtml(forum, logos, forumAdvice(forum, plan.brand, [...new Set(kws.map((k) => k.line))])));
 
   // ⑥ 跟對手網站比：你 vs 對手勾叉
   const { gaps, strongItems } = rivalSentences(plan);
@@ -181,6 +184,7 @@ ul.bars{list-style:none;margin:10px 0 0;padding:0}ul.bars li{display:flex;align-
 .mark{display:inline-flex;flex:none;align-items:center;justify-content:center;overflow:hidden;border-radius:50%;color:#fff;font-weight:700}.mark img{display:block}
 .fsite{display:flex;gap:14px;border-top:1px solid var(--line);padding:14px 0}.fsite small{font-weight:400}
 ul.pills{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:8px}.pill{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line);background:var(--paper);border-radius:999px;padding:5px 14px 5px 6px;font-size:15px;text-decoration:none;color:var(--ink)}.pill:hover{border-color:var(--goldInk)}
+.fadv{background:var(--paper);border-radius:12px;padding:14px 16px;margin-bottom:14px}.fadv ol{margin:8px 0 0;padding-left:22px}.fadv>ol>li{padding:8px 0;border-top:1px solid var(--line)}.fadv>ol>li:first-child{border:0}.fadv p{margin:2px 0 0;color:var(--ink2);font-size:15px}
 .chip{flex:none;border-radius:999px;padding:1px 8px;font-size:13px}.chip.line{background:#eef0f4;color:var(--ink2);border-radius:4px}
 footer{color:var(--ink3);font-size:13px;margin-top:8px}
 @media print{body{background:#fff}section,.card{break-inside:avoid}details{display:block}}
