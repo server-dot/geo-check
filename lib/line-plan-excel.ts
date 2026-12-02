@@ -1,8 +1,9 @@
 import ExcelJS from 'exceljs';
 import type { LinePlan } from './line-plan-types';
 import { pageName } from './line-plan-types';
+import { cleanForumTitle, forumKind, type PlanForumPost } from './line-plan-view';
 
-// 作戰清單的試算表（交給 Drive 轉成 Google 試算表）。11-30 小積木定案：只要一張「建議要做啥」的待辦表，
+// 作戰清單「下載 Excel」（12-02 起改成直接下載，不再開 Google 試算表）。11-30 小積木定案：只要一張「建議要做啥」的待辦表，
 // 不要樣式（不上色、不加標題列），第一列就是欄名；列高留空、連結藍字（他嫌擠、連結沒變色）。分析都在線上報告看。
 
 // 內容來自網頁和模型，開頭是 = + - @ 會被試算表當公式執行
@@ -17,7 +18,7 @@ const path = (u: string) => {
   }
 };
 
-export async function buildPlanWorkbook(plan: LinePlan): Promise<Buffer> {
+export async function buildPlanWorkbook(plan: LinePlan, forum: PlanForumPost[] = []): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
   const titles = new Map(plan.pageWords.map((w) => [w.url, pageName({ title: w.currentTitle, url: w.url })]));
   const ws = wb.addWorksheet('待辦清單', { views: [{ state: 'frozen', ySplit: 1 }] });
@@ -45,5 +46,20 @@ export async function buildPlanWorkbook(plan: LinePlan): Promise<Buffer> {
     });
     row.height = lines * 18 + 16;
   });
+  // 第二張：網友在問什麼（12-02 小積木要口碑的詳細表）
+  if (forum.length) {
+    const fs = wb.addWorksheet('網友在問什麼', { views: [{ state: 'frozen', ySplit: 1 }] });
+    fs.columns = [['產品線', 16], ['網友在問', 60], ['類型', 14], ['平台', 12]].map(([header, width]) => ({ header: header as string, width: width as number }));
+    Object.assign(fs.getRow(1), { font: { ...F, bold: true }, height: 30, alignment: { vertical: 'middle' } });
+    for (const f of [...forum].sort((a, b) => Number(a.line === '其他') - Number(b.line === '其他') || a.line.localeCompare(b.line))) {
+      const t = safeText(cleanForumTitle(f.title));
+      const row = fs.addRow([safeText(f.line), /^https?:\/\//.test(f.link) ? { text: t, hyperlink: f.link } : t, forumKind(f.title).label, f.site]);
+      row.eachCell((c, i) => {
+        c.font = i === 2 ? { ...F, color: { argb: 'FF1155CC' }, underline: true } : F;
+        c.alignment = { wrapText: true, vertical: 'middle' };
+      });
+      row.height = Math.ceil(cw(t) / 58) * 18 + 16;
+    }
+  }
   return Buffer.from(await wb.xlsx.writeBuffer());
 }

@@ -4,6 +4,7 @@ import { assertPublicUrl } from '@/lib/geo-url-guard';
 import { cleanPlan, suggestLines } from '@/lib/line-plan';
 import { getRun, isRunning, startLinePlan } from '@/lib/line-plan-runner';
 import { recheckNamedSelf } from '@/lib/geo-recommend-visibility';
+import { planForum } from '@/lib/line-plan-view';
 import { buildDirections } from '@/lib/line-plan-directions';
 import type { AuditJob } from '@/lib/geo-audit-jobs';
 import { MAX_LINE_KEYWORDS, MAX_NAMED_RIVALS, type LinePlan, type LinePlanInput } from '@/lib/line-plan-types';
@@ -15,7 +16,11 @@ import { isSameSite, hostnameOf } from '@/lib/geo-brand-visibility';
 export const maxDuration = 300;
 
 // 畫面用不到 AI 回答全文，輪詢不帶；大方向要用全文，在這裡先算好
-const lite = (p: LinePlan | null | undefined, report: Partial<AuditJob>) => (p ? { ...cleanPlan(recheck(p, report.url)), analysis: null, directions: buildDirections(p, report) } : null);
+const lite = (p: LinePlan | null | undefined, report: Partial<AuditJob>) => {
+  if (!p) return null;
+  const plan = cleanPlan(recheck(p, report.url));
+  return { ...plan, analysis: null, directions: buildDirections(p, report), forumPosts: planForum(plan, report.recommendCandidates?.forumAll ?? []) };
+};
 // 舊清單存的「AI 有沒有推你」是當時的比對規則算的（12-02 妮娜巧克力品牌名帶 &#x27; 比不到），讀出時再看一次
 function recheck(p: LinePlan, url?: string): LinePlan {
   const rv = p.analysis && url ? recheckNamedSelf({ recommendVisibility: p.analysis, url }).recommendVisibility : null;

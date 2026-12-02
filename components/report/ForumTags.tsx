@@ -7,16 +7,16 @@
 
 import { useState, type ReactNode } from "react";
 import type { QuestionCandidates } from "./QuestionPicker";
+import { forumKind } from "@/lib/line-plan-view";
 
 type Forum = QuestionCandidates["forum"][number];
 
 const stroke = { fill: "none", stroke: "currentColor", strokeWidth: 2.5, strokeLinecap: "round", strokeLinejoin: "round" } as const;
 
-const KINDS: { id: string; label: string; test: RegExp | null; color: string; icon: ReactNode }[] = [
+const KINDS: { id: string; label: string; color: string; icon: ReactNode }[] = [
   {
     id: "price",
     label: "在意價格",
-    test: /價|多少錢|費用|預算|便宜|划算|收費/,
     color: "#8a5a12",
     icon: (
       <>
@@ -28,14 +28,12 @@ const KINDS: { id: string; label: string; test: RegExp | null; color: string; ic
   {
     id: "recommend",
     label: "想找推薦",
-    test: /推薦|介紹|哪家|哪間|哪一家|有誰/,
     color: "#1f7a4d",
     icon: <path d="M8 22h7v18H8zM15 23l8-15c4 0 5 3 4.500 6l-1 5H37c3 0 4 2 3.500 4.500l-2.500 12c-.5 2.500-2 4.500-5 4.500H15" {...stroke} />,
   },
   {
     id: "experience",
     label: "想聽別人的經驗",
-    test: /覺得|心得|評價|好用|好嗎|大家|經驗|有人/,
     color: "#2a78d6",
     icon: (
       <>
@@ -47,14 +45,12 @@ const KINDS: { id: string; label: string; test: RegExp | null; color: string; ic
   {
     id: "howto",
     label: "想知道怎麼做",
-    test: /怎麼|怎樣|如何|哪些|什麼|方法|教學|軟體/,
     color: "#6550d2",
     icon: <path d="M17 33c0-5-6-7-6-15a13 13 0 0 1 26 0c0 8-6 10-6 15zM18 38h12M20 43h8" {...stroke} />,
   },
   {
     id: "other",
     label: "其他疑問",
-    test: null,
     color: "#5f6a80",
     icon: (
       <>
@@ -78,7 +74,8 @@ const siteOf = (s: string) => SITE[s] ?? { logo: "", color: "#5f6a80" };
 
 // 「[請益] 電商訂單管理系統」「#發問Line有電話客服嗎？」→ 去掉版上的分類標記
 const clean = (f: Forum) => f.source.title.replace(/^\s*(?:\[[^\]]*\]|【[^】]*】|#\S{2}(?=\S))\s*/, "").trim() || f.question;
-const kindOf = (f: Forum) => KINDS.find((k) => k.test?.test(clean(f))) ?? KINDS[KINDS.length - 1];
+// 分類規則跟作戰清單、下載檔同一套（lib/line-plan-view.ts）
+const kindOf = (f: Forum) => KINDS.find((k) => k.id === forumKind(clean(f)).id) ?? KINDS[KINDS.length - 1];
 
 function SiteMark({ site, size }: { site: string; size: number }) {
   const s = siteOf(site);
@@ -102,14 +99,14 @@ const FIRST = 10; // 每類先列幾則
 export function ForumTags({ candidates }: { candidates: QuestionCandidates }) {
   // 舊報告只有挑題目那份
   const forum: Forum[] = candidates.forumAll?.length ? candidates.forumAll.map((source) => ({ question: source.title, source })) : candidates.forum;
+  return <ForumBoard forum={forum} empty={candidates.forumFailed ? "這次論壇搜尋失敗，沒查到網友問過的問題（不代表沒人問）。" : "論壇上找不到網友問過的相關問題。"} />;
+}
+
+// 作戰清單也用這塊（12-02）：tag 前面多標產品線
+export function ForumBoard({ forum, empty, label }: { forum: Forum[]; empty: string; label?: (f: Forum) => string | undefined }) {
   const [pick, setPick] = useState<string | null>(null);
   const [open, setOpen] = useState<Set<string>>(new Set());
-  if (forum.length === 0)
-    return (
-      <p className="text-[15px] text-ink3">
-        {candidates.forumFailed ? "這次論壇搜尋失敗，沒查到網友問過的問題（不代表沒人問）。" : "論壇上找不到網友問過的相關問題。"}
-      </p>
-    );
+  if (forum.length === 0) return <p className="text-[15px] text-ink3">{empty}</p>;
 
   const groups = KINDS.map((k) => ({ ...k, list: forum.filter((f) => kindOf(f).id === k.id) }))
     .filter((g) => g.list.length > 0)
@@ -188,6 +185,7 @@ export function ForumTags({ candidates }: { candidates: QuestionCandidates }) {
                     >
                       <SiteMark site={f.source.site} size={28} />
                       <span className="sr-only">{f.source.site}：</span>
+                      {label?.(f) && <span className="shrink-0 rounded bg-inset px-1.5 text-[13px] text-ink2">{label(f)}</span>}
                       <span className="min-w-0">{clean(f)}</span>
                       <span aria-hidden="true" className="shrink-0 text-ink3">↗</span>
                     </a>

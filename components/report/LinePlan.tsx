@@ -1,52 +1,19 @@
 "use client";
 
 // ── 產品線作戰清單（只有公司帳號看得到）─────────────────────
-// 選產品線和關鍵字 → 看費用 → 跑 → 待辦清單＋開成 Google 試算表。邏輯在 lib/line-plan.ts。
+// 公司帳號健檢完自動跑；也能選產品線重跑 → 待辦清單＋下載報告（HTML）或 Excel。邏輯在 lib/line-plan.ts。
 
 import { useEffect, useState } from "react";
-import { MAX_LINE_KEYWORDS, MAX_NAMED_RIVALS, estimateUsd, type LineCandidate, type LinePlan as Plan, pageName } from "@/lib/line-plan-types";
+import { MAX_LINE_KEYWORDS, MAX_NAMED_RIVALS, estimateUsd, type LineCandidate, type LinePlan as BasePlan, pageName } from "@/lib/line-plan-types";
+import { AI_TEXT, pagePath, rankText, rivalSentences, type PlanForumPost } from "@/lib/line-plan-view";
+import { ForumBoard } from "./ForumTags";
+
+type Plan = BasePlan & { forumPosts?: PlanForumPost[] };
 
 const TONE: Record<string, string> = { 高: "bg-fail/10 text-fail", 中: "bg-warn/15 text-warn", 低: "bg-inset text-ink2" };
-const AI_TEXT = { named: "✓ 有推", not: "✗ 沒推", failed: "查詢失敗", absent: "沒出摘要" } as const;
-// 對手官網比較：11-30 小積木看表格、看兩句摘要都說看不懂 → 每條寫成「誰的網站有什麼、你沒有」，對手名字連到他那頁當例子，
-// 不放比例數字。比例差不到兩成、對手讀到不滿 3 頁的不算；讀不到的網站不提；問答標記是技術項不放。
-const NONE = new Set(["讀不到", "選單沒看到"]);
-// 每一項：對手有時怎麼說、你有時怎麼說
-const SAY: Record<string, [string, string]> = {
-  依客人狀況逛的選單: ["的網站可以照膚況挑產品（{x}），你的網站只能照產品類別挑", "你的網站可以照膚況挑產品，對手沒有"],
-  "教學／指南入口": ["的選單有「{x}」，客人點得到教學文章；你的選單沒有", "你的選單有教學文章入口，對手沒有"],
-  段落小標: ["的商品頁會分小標題（像「適合誰」「怎麼用」），你的商品頁大多沒有", "你的商品頁有分小標題，對手大多沒有"],
-  常見問題: ["的商品頁有常見問題，你的大多沒有", "你的商品頁有常見問題，對手大多沒有"],
-  "怎麼選／比較": ["有教客人怎麼挑、怎麼比較款式，你沒有", "你有教客人怎麼挑，對手大多沒有"],
-  "成分／規格說明": ["的商品頁有寫成分和規格，你的大多沒有", "你的商品頁有寫成分和規格，對手大多沒有"],
-  實測或第三方檢驗: ["有放實測或檢驗報告，你的大多沒有", "你有放實測或檢驗報告，對手大多沒有"],
-  評價資料: ["的商品頁有客人評價，你的大多沒有", "你的商品頁有客人評價，對手大多沒有"],
-};
-const ratio = (t: string) => {
-  const m = t.match(/^(\d+)\/(\d+) 頁有$/);
-  return m ? { a: +m[1], b: +m[2], r: +m[1] / +m[2] } : null;
-};
-type Who = { name: string; url: string; text: string };
+// 對手官網比較的句子規則在 lib/line-plan-view.ts（下載的 HTML 也用）
 function RivalSummary({ plan }: { plan: Plan }) {
-  const gaps: { who: Who[]; say: string }[] = [];
-  const strong: string[] = [];
-  for (const row of plan.rivals) {
-    const say = SAY[row.item];
-    if (!say) continue;
-    const cells: Who[] = row.cells.map((c, i) => ({ name: plan.rivalSites[i]?.name ?? "", url: c.url, text: c.text })).filter((c) => c.text !== "讀不到");
-    if (!cells.length || row.self === "讀不到") continue;
-    const mine = ratio(row.self);
-    if (!mine) {
-      const has = cells.filter((c) => !NONE.has(c.text));
-      if (NONE.has(row.self) && has.length) gaps.push({ who: has, say: say[0].replace("{x}", has[0].text.split(/[／、]/).slice(0, 3).join("、")) });
-      else if (!NONE.has(row.self) && !has.length) strong.push(say[1]);
-      continue;
-    }
-    const nums = cells.map((c) => ({ ...c, v: ratio(c.text) })).filter((c) => c.v && c.v.b >= 3);
-    const higher = nums.filter((c) => c.v!.r - mine.r >= 0.2);
-    if (higher.length && higher.length * 2 >= nums.length) gaps.push({ who: higher, say: say[0] });
-    else if (mine.a > 0 && nums.length && nums.every((c) => mine.r - c.v!.r >= 0.2)) strong.push(say[1]);
-  }
+  const { gaps, strong } = rivalSentences(plan);
   if (!gaps.length && !strong.length) return null;
   return (
     <Section title="跟對手網站比" note="對手名字點了開他那頁">
@@ -81,24 +48,22 @@ function Section({ title, note, children }: { title: string; note?: string; chil
   );
 }
 
-const pagePath = (u: string) => {
-  try {
-    const p = decodeURIComponent(new URL(u).pathname).replace(/\/+$/, "");
-    return p ? p.split("/").pop()! : "首頁";
-  } catch {
-    return u;
-  }
-};
 function TodoGroups({ plan }: { plan: Plan }) {
-  const names = new Map(plan.pageWords.map((w) => [w.url, pageName({ title: w.currentTitle, url: w.url })]));
+  const names = new Map(plan.pageWords.filter((w) => w.currentTitle).map((w) => [w.url, pageName({ title: w.currentTitle, url: w.url })]));
+  // 讀不到標題的頁（91APP 的頁面靠網頁程式畫）：用產品線名稱叫它，不要只秀一串數字
+  const pageLabel = (url: string, ts: Plan["todos"]) => names.get(url) ?? (pagePath(url) === "首頁" ? "首頁" : ts[0]?.line && ts[0].line !== "全部" ? `${ts[0].line}的頁` : pagePath(url));
   const groups = new Map<string, Plan["todos"]>();
-  for (const t of plan.todos) groups.set(t.url, [...(groups.get(t.url) ?? []), t]);
+  // 「https://x.com」跟「https://x.com/」是同一頁
+  for (const t of plan.todos) {
+    const k = t.url.replace(/\/+$/, "");
+    groups.set(k, [...(groups.get(k) ?? []), t]);
+  }
   return (
     <div className="space-y-5">
       {[...groups.entries()].map(([url, ts]) => (
         <div key={url}>
           <a href={url} target="_blank" rel="noopener noreferrer" className="report-table-link text-[16px] font-bold">
-            {names.get(url) ?? pagePath(url)} ↗
+            {pageLabel(url, ts)} ↗
           </a>
           <ul className="mt-1.5 divide-y divide-line">
             {ts.map((t, i) => (
@@ -118,7 +83,6 @@ function TodoGroups({ plan }: { plan: Plan }) {
   );
 }
 
-const rankText = (r: number | null | "failed") => (r === "failed" ? "查詢失敗" : r === null ? "第一頁沒有" : `第 ${r} 名`);
 
 export function LinePlan({ jobId }: { jobId: string }) {
   const [plan, setPlan] = useState<Plan | null>(null);
@@ -283,9 +247,15 @@ export function LinePlan({ jobId }: { jobId: string }) {
             <p className="text-[15px] text-ink3">
               {new Date(plan.checkedAt).toLocaleDateString("zh-TW")} 查・{plan.keywords.map((k) => k.keyword).join("、")}
             </p>
-            <a href={`/api/geo/line-plan/sheet?jobId=${encodeURIComponent(jobId)}`} className="btn-lime px-5 py-2.5 text-[15px]">
-              開成 Google 試算表
-            </a>
+            {/* 12-02 小積木：用戶選要報告版（HTML）還是 Excel，不再開 Google 試算表 */}
+            <div className="flex flex-wrap gap-2.5">
+              <a href={`/api/geo/line-plan/export?format=html&jobId=${encodeURIComponent(jobId)}`} className="btn-lime px-5 py-2.5 text-[15px]">
+                下載報告（HTML）
+              </a>
+              <a href={`/api/geo/line-plan/export?format=xlsx&jobId=${encodeURIComponent(jobId)}`} className="rounded-lg border border-line bg-card px-5 py-2.5 text-[15px] font-semibold text-ink hover:border-ink">
+                下載 Excel
+              </a>
+            </div>
           </div>
 
           {!!plan.directions?.length && (
@@ -296,7 +266,12 @@ export function LinePlan({ jobId }: { jobId: string }) {
                     <span className="text-[16px] font-bold text-ink3">{i + 1}</span>
                     <div className="min-w-0">
                       <p className="text-[16px] font-bold text-ink">{d.title}</p>
-                      <p className="mt-1 max-w-[72ch] text-ink2">{d.why}</p>
+                      <p className="mt-1 max-w-[72ch] text-ink2">
+                        {d.why}
+                        {/心得|口碑|社群/.test(d.title) && !!plan.forumPosts?.length && (
+                          <a href="#lp-forum" className="report-table-link ml-1.5 text-[14px]">看網友在問什麼 ↓</a>
+                        )}
+                      </p>
                       {d.evidence.length > 0 && (
                         <ul className="mt-1.5 list-disc pl-5 text-[14px] text-ink3">
                           {d.evidence.map((e) => <li key={e}>{e}</li>)}
@@ -344,6 +319,16 @@ export function LinePlan({ jobId }: { jobId: string }) {
               </table>
             </div>
           </Section>
+
+          <div id="lp-forum" className="scroll-mt-6">
+            <Section title="網友在問什麼" note="這幾條產品線，網友在論壇和社群問過的；點標題看原文">
+              <ForumBoard
+                forum={(plan.forumPosts ?? []).map((f) => ({ question: f.title, source: f }))}
+                label={(f) => (f.source as PlanForumPost).line}
+                empty="這次沒搜到跟這幾條產品線有關的網友發問（不代表沒人問）。"
+              />
+            </Section>
+          </div>
 
           {plan.rivals.length > 0 && <RivalSummary plan={plan} />}
 
