@@ -40,7 +40,7 @@ interface MeResponse {
 
 import { CompetitorCompare } from "@/components/report/CompetitorCompare";
 import { LinePlan } from "@/components/report/LinePlan";
-import { SeoReportPanel } from "@/components/report/SeoReportPanel";
+import { SeoDetails, SeoOverview, useSeoReport } from "@/components/report/SeoReportPanel";
 import { ForumTags } from "@/components/report/ForumTags";
 import { SeoKeywords } from "@/components/report/SeoKeywords";
 import { OverviewBoard } from "@/components/report/OverviewBoard";
@@ -2983,6 +2983,8 @@ export default function HomeClient({
   const activeJobId = useRef<string | null>(null);
   // ref 改值不會重繪，但「AI 可讀版」連結要跟著這次健檢的 id 出現在畫面上，所以另外存一份 state
   const [reportJobId, setReportJobId] = useState<string | null>(null);
+  // SEO 健檢的新報告（12-03）：總覽、深度健檢明細共用
+  const seoReport = useSeoReport(status?.kind === "seo" && status.status === "completed" ? reportJobId : null);
   const [recommendOverride, setRecommendOverride] = useState<RecommendVisibility | null>(null);
   // 問過推薦題之後按「換題目重問」：在結果上方打開勾選清單
   const [repick, setRepick] = useState(false);
@@ -3499,9 +3501,8 @@ export default function HomeClient({
               items={reportKind === "seo" ? [
                 { id: "seo-overview", label: "SEO 總覽" },
                 { id: "seo-keywords", label: "關鍵字排名" },
-                ...(me?.admin && reportJobId ? [{ id: "seo-report", label: "SEO 報告（內部）" }] : []),
                 ...(status?.audit && status.schemaCards ? [{ id: "schema", label: "結構化資料" }] : []),
-                ...(status?.audit ? [{ id: "audit", label: "深度健檢明細" }] : []),
+                ...(status?.audit || seoReport.report ? [{ id: "audit", label: "深度健檢明細" }] : []),
               ] : [
                 { id: "overview", label: "總覽" },
                 ...(brandTable ? [{ id: "brands", label: "品牌推薦排名" }] : []),
@@ -3771,31 +3772,8 @@ export default function HomeClient({
 
             {/* SEO 健檢：多頁爬蟲＋23 項規則＋結構化資料，每項附改善建議 */}
             {reportKind === "seo" && (
-              <DashSection id="seo-overview" title="SEO 總覽" desc="多頁取樣後的總分，與各分類需處理、可優化、正常的項目數">
-            {/* 健檢報告圖：整份報告的入口。原本這上面還有「五分類總覽」（總分環＋
-                雷達圖）跟「檢測總覽」（狀態色堆疊長條）兩塊，內容跟報告圖裡的雷達、
-                甜甜圈完全重複，同一組數字在同一頁講三次——報告圖本來就是設計來取代
-                它們的，所以整個拿掉，不是搬到別的地方。 */}
-            <div>
-              <ReportBoardSection
-                jobId={reportJobId}
-                origin={engine.origin}
-                engine={engine}
-                audit={status?.audit}
-                pageWords={status?.pageWords}
-                crawledPages={status?.progress.crawled ?? 0}
-                keywordPage={
-                  Object.keys(recommendAsKeywordResults).length > 0
-                    ? { keywords: Object.keys(recommendAsKeywordResults), results: recommendAsKeywordResults, citedDomains, diagnosis }
-                    : null
-                }
-              />
-            </div>
-                {status?.audit && (
-                  <RbSoloCard className="mt-6 print:hidden">
-                    <RbCheckDistribution cats={buildCategories5(engine, status.audit)} />
-                  </RbSoloCard>
-                )}
+              <DashSection id="seo-overview" title="SEO 總覽" desc="各類分數、最需要先處理的問題、馬上就能改的項目">
+                {reportJobId && <SeoOverview s={seoReport} admin={!!me?.admin} jobId={reportJobId} />}
               </DashSection>
             )}
             {reportKind === "seo" && (
@@ -3803,23 +3781,19 @@ export default function HomeClient({
                 <SeoKeywords jobId={reportJobId} initial={status?.seoKeywords} onDone={(r) => setStatus((s) => (s ? { ...s, seoKeywords: r } : s))} />
               </DashSection>
             )}
-            {reportKind === "seo" && me?.admin && reportJobId && (
-              <DashSection id="seo-report" title="SEO 報告（內部）" desc="照顧問報告的格式：各類分數、最需要先處理的問題、改善時程，可下載。只有公司帳號看得到">
-                <SeoReportPanel jobId={reportJobId} />
-              </DashSection>
-            )}
             {reportKind === "seo" && status?.audit && status.schemaCards && (
               <DashSection id="schema" title="結構化資料" desc="網站目前有哪些結構化資料、缺哪些欄位，可以直接生成補上">
                 <SchemaSection audit={status.audit} schemaCards={status.schemaCards} origin={engine.origin} />
               </DashSection>
             )}
-            {reportKind === "seo" && status?.audit && (
-              <DashSection id="audit" title="深度健檢明細" desc="逐項列出量到的值、影響與改善建議；結構化資料另見上一頁">
-                <AuditTable
-                  checks={status.audit.filter((c) => c.key !== "schema" && c.key !== "localbiz")}
+            {reportKind === "seo" && (status?.audit || seoReport.report) && (
+              <DashSection id="audit" title="深度健檢明細" desc="每一類做得好的地方、需要改善的問題，附原文和建議做法">
+                {/* 12-03 改成新報告；舊的健檢（沒有新報告、也還沒產生）才顯示原本 23 項 */}
+                {seoReport.report || seoReport.busy !== "" ? <SeoDetails s={seoReport} onSchema={status?.schemaCards ? () => goPage("schema") : undefined} /> : <AuditTable
+                  checks={(status.audit ?? []).filter((c) => c.key !== "schema" && c.key !== "localbiz")}
                   origin={engine.origin}
                   defaultOpen
-                />
+                />}
               </DashSection>
             )}
             </div>

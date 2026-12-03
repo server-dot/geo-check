@@ -8,6 +8,13 @@ export async function loadAdminReport(req: NextRequest, jobId: string): Promise<
   const user = getSessionUser(req);
   if (!user) return 'login';
   if (!isAdmin(user.email)) return 'forbidden';
+  return loadOwnReport(req, jobId);
+}
+
+// 自己的報告（不限公司帳號）：SEO 報告 12-03 起一般客戶也有
+export async function loadOwnReport(req: NextRequest, jobId: string): Promise<{ user: SessionUser; data: Partial<AuditJob>; save: (patch: Partial<AuditJob>) => Promise<void> } | 'login' | 'forbidden' | 'missing'> {
+  const user = getSessionUser(req);
+  if (!user) return 'login';
   const job = getAuditJob(jobId);
   const live = job && job.status === 'completed' && job.email === user.email ? job : null;
   const history = live ? null : await getAuditHistory(jobId, user.email).catch(() => null);

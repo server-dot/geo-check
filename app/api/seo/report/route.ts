@@ -1,17 +1,19 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { ACCESS_ERROR, loadAdminReport } from '@/lib/report-access';
+import { ACCESS_ERROR, loadOwnReport } from '@/lib/report-access';
+import { isAdmin } from '@/lib/auth';
 import { getSeoRun, seoRunning, startSeoReport } from '@/lib/seo-report-runner';
 import { buildSeoHtml } from '@/lib/seo-report-html';
 import { overallScore } from '@/lib/seo-report';
 import { hostnameOf } from '@/lib/geo-brand-visibility';
 
-// SEO 健檢報告（12-03，照 m2 那份 PDF 的格式）：公司帳號才能用。
+// SEO 健檢報告（12-03，照 m2 那份 PDF 的格式）：SEO 健檢跑完自動產生（app/api/geo/route.ts runSeo），報告主人看得到。
+// 重新產生（每次約 US$0.1）只給公司帳號；一般帳號只能在還沒有報告時（舊報告）產生一次。
 // GET 看進度／結果；GET ?format=html 下載整份報告；POST 開始跑（背景跑，前端輪詢）。
 export const maxDuration = 300;
 
 export async function GET(req: NextRequest) {
   const jobId = req.nextUrl.searchParams.get('jobId') ?? '';
-  const r = await loadAdminReport(req, jobId);
+  const r = await loadOwnReport(req, jobId);
   if (typeof r === 'string') return NextResponse.json({ error: ACCESS_ERROR[r][1] }, { status: ACCESS_ERROR[r][0] });
   const run = getSeoRun(r.user.email, jobId);
   const report = run?.report ?? r.data.seoReport ?? null;
@@ -31,9 +33,10 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: '請求格式不正確' }, { status: 400 });
   }
   const jobId = typeof body.jobId === 'string' ? body.jobId : '';
-  const r = await loadAdminReport(req, jobId);
+  const r = await loadOwnReport(req, jobId);
   if (typeof r === 'string') return NextResponse.json({ error: ACCESS_ERROR[r][1] }, { status: ACCESS_ERROR[r][0] });
   if (seoRunning(getSeoRun(r.user.email, jobId))) return NextResponse.json({ error: '已經在跑了' }, { status: 409 });
+  if (r.data.seoReport && !isAdmin(r.user.email)) return NextResponse.json({ error: '這份報告已經產生過了' }, { status: 409 });
   startSeoReport(r.user.email, jobId, r.data, r.save);
   return NextResponse.json({ ok: true });
 }

@@ -115,7 +115,7 @@ export function updateAuditJob(id: string, patch: Partial<Omit<AuditJob, 'id' | 
   Object.assign(job, patch, { updatedAt: Date.now() });
   // 完成（或完成後改題重問）就存進檢測紀錄，重新整理、隔天回來都還看得到
   if (job.status === 'completed') {
-    saveAuditHistory({ id: job.id, email: job.email, kind: job.kind, url: job.url, createdAt: job.createdAt, data: { ...auditJobPayload(job), ...(job.linePlan ? { linePlan: job.linePlan } : {}) } }).catch(
+    saveAuditHistory({ id: job.id, email: job.email, kind: job.kind, url: job.url, createdAt: job.createdAt, data: { ...auditJobPayload(job), ...(job.linePlan ? { linePlan: job.linePlan } : {}), ...(job.seoReport ? { seoReport: job.seoReport } : {}) } }).catch(
       (e) => console.error('[history] 存檢測紀錄失敗', id, e),
     );
   }
