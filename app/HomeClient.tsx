@@ -2988,6 +2988,16 @@ export default function HomeClient({
   const [kind, setKind] = useState<AuditKind>("geo");
   const [reportPage, setReportPage] = useState("overview");
   const [me, setMe] = useState<MeResponse | null>(null);
+  // 12-03 小積木：檢測紀錄只藏在頭像選單裡不好找 → 登入後首頁網址框下面直接列最近 3 份
+  const [recent, setRecent] = useState<{ id: string; kind: AuditKind; url: string; finishedAt: string }[]>([]);
+  const meEmail = me?.user?.email;
+  useEffect(() => {
+    if (!meEmail) return;
+    fetch("/api/history")
+      .then((r) => (r.ok ? r.json() : { items: [] }))
+      .then((d: { items?: { id: string; kind: AuditKind; url: string; finishedAt: string }[] }) => setRecent((d.items ?? []).filter((h, i, all) => all.findIndex((x) => x.id === h.id) === i).slice(0, 3)))
+      .catch(() => {});
+  }, [meEmail]);
   // 今日次數用完的提示框
   const [quotaNotice, setQuotaNotice] = useState<AuditKind | null>(null);
 
@@ -3308,6 +3318,26 @@ export default function HomeClient({
                   </p>
                 )}
               </form>
+              {recent.length > 0 && (
+                <div className="pointer-events-auto mt-4 max-w-[560px]">
+                  <p className="text-[13px] font-semibold text-[#c6cdda]">你的檢測紀錄（點了直接打開，不用重跑）</p>
+                  <ul className="mt-2 flex flex-wrap gap-2">
+                    {recent.map((h) => (
+                      <li key={h.id}>
+                        <a
+                          href={`/?report=${h.id}`}
+                          style={{ color: "#f6f5ef", textDecoration: "none" }}
+                          className="plain-link inline-flex items-center gap-2 rounded-lg bg-white/[.08] px-3 py-1.5 text-[13.5px] text-paper shadow-[inset_0_0_0_1px_rgba(255,255,255,.22)] hover:shadow-[inset_0_0_0_1px_var(--lime)]"
+                        >
+                          <span className="rounded border border-white/30 px-1 text-[11px]">{h.kind.toUpperCase()}</span>
+                          <span className="mono" style={{ color: "#f6f5ef" }}>{h.url.replace(/^https?:\/\//, "").replace(/\/$/, "")}</span>
+                          <span className="text-[12px] text-[#c6cdda]">{new Date(h.finishedAt).toLocaleDateString("zh-TW", { month: "numeric", day: "numeric" })}</span>
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               {/* 11.5px 的細字疊在光軌上，用 #a2acbd 實測只有 4.22:1（量法：把文字層
                   visibility:hidden 後截圖，取這一帶最亮的背景像素）。提亮到 #c6cdda 才過 4.5。 */}
               <p className="mono mt-3.5 text-[11.5px] text-[#c6cdda]">
@@ -3501,7 +3531,20 @@ export default function HomeClient({
                 </span>
               )}
               {/* 報告頁沒有導覽列，帳號選單（含檢測紀錄）放標題列右上角 */}
-              <div className="ml-auto self-center">
+              <div className="ml-auto flex items-center gap-3 self-center">
+                {/* 12-03：換題目重問原本只在「推薦題表現」標題旁一行小字，找不到 → 標題列放一顆 */}
+                {recommend && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRepick(true);
+                      goPage("questions");
+                    }}
+                    className="rounded-lg border border-ink px-3.5 py-1.5 text-[14px] font-semibold text-ink hover:bg-ink hover:text-paper"
+                  >
+                    換題目重問
+                  </button>
+                )}
                 <AccountMenu />
               </div>
               {/* 額度不足時 AI 步驟會靜默失敗、報告只是少幾塊，看不出壞了（11-04），所以明講 */}
@@ -3602,7 +3645,7 @@ export default function HomeClient({
                   desc={`${questionOriginNote(recommend, candidates)}。${recommend.questions.some((q) => q.altQuestion) ? "Perplexity、ChatGPT 每題用兩種問法各問一次，Google 問一次" : `每題各問 ${brandTable.engines.join("、")} 一次`}`}
                   right={
                     !repick && (
-                      <button type="button" onClick={() => setRepick(true)} className="mt-2 text-[15px] font-semibold text-ink underline underline-offset-2">
+                      <button type="button" onClick={() => setRepick(true)} className="mt-2 rounded-lg border border-ink px-3.5 py-1.5 text-[14px] font-semibold text-ink hover:bg-ink hover:text-paper">
                         換題目重問
                       </button>
                     )
