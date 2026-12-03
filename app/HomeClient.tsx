@@ -3466,11 +3466,18 @@ export default function HomeClient({
           <div>
             {/* 2026-11-03 小積木：報告要像 WorkDuo 那樣電腦滿版、左側固定欄，不做 RWD */}
             <aside className="report-aside fixed inset-y-0 left-0 z-30 flex w-[260px] flex-col bg-ink text-paper">
-              <Link href="/" className="report-shell-logo flex items-center gap-2.5 border-b border-white/10 px-5 py-4">
-                {/* eslint-disable-next-line @next/next/no-img-element -- 固定素材 */}
-                <img src="/geocheck-logo.webp" alt="" className="h-[26px] w-[38px] object-contain" />
-                <span className="text-[16px] font-bold text-paper">{SITE_NAME}</span>
-              </Link>
+              {/* 12-03 小積木：找不到回首頁 → 標誌下面明寫一行 */}
+              <div className="border-b border-white/10 px-5 py-4">
+                {/* Link 到同一個 / 只換網址、報告還留在畫面上 → 用 <a> 整頁重載 */}
+                {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+                <a href="/" className="report-shell-logo flex items-center gap-2.5">
+                  {/* eslint-disable-next-line @next/next/no-img-element -- 固定素材 */}
+                  <img src="/geocheck-logo.webp" alt="" className="h-[26px] w-[38px] object-contain" />
+                  <span className="text-[16px] font-bold text-paper">{SITE_NAME}</span>
+                </a>
+                {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+                <a href="/" className="report-shell-link mt-2 inline-block text-[14px]">← 回首頁</a>
+              </div>
               <form onSubmit={handleCheck} className="border-b border-white/10 px-5 py-4">
                 <p className="mb-2 text-[14px] text-[#a7b1c2]">檢測其他網站</p>
                 <KindPicker kind={kind} onChange={setKind} compact />
@@ -3514,7 +3521,7 @@ export default function HomeClient({
               <div className="border-t border-white/10 px-5 py-4 text-[14px]">
                 <Link href="/contact" className="report-shell-link">預約諮詢</Link>
                 <span className="mx-2 text-[#a7b1c2]">·</span>
-                <Link href="/" className="report-shell-link">回首頁</Link>
+                <a href="https://stack.com.tw/" target="_blank" rel="noopener" className="report-shell-link">積木官網 ↗</a>
               </div>
             </aside>
             {/* 目錄是切換頁面，不是一頁捲到底（2026-11-03 小積木：這樣才能專心讀）。
