@@ -3,7 +3,7 @@ import type { RecommendVisibility } from './geo-recommend-visibility';
 export interface LineCandidate {
   name: string; // 產品線，例如「清潔」
   pages: string[]; // 這條線在官網上的頁
-  keywords: { keyword: string; words: string[] }[]; // 客人會搜的字＋頁面上該出現的字（洗面乳、粉刺）
+  keywords: { keyword: string; words: string[]; off?: string }[]; // 客人會搜的字＋頁面上該出現的字（洗面乳、粉刺）；off＝Google 前幾名在賣別的東西（例如「前面多是 AI 架站工具」），預設不勾
 }
 export type Tri = 'yes' | 'no' | 'unknown';
 export interface PageRead {
@@ -80,8 +80,14 @@ export interface PlanDirection {
   evidence: string[];
   check: string; // 三個月後看什麼
 }
+// 健檢時已經問過三家 AI 的題目（讀出時從報告帶進來，不另外存、不重問）
+export interface AskedRow {
+  question: string;
+  ai: { engine: string; state: 'named' | 'not' | 'failed' | 'absent' }[];
+}
 export interface LinePlan {
   brand: string;
+  asked?: AskedRow[];
   rivalSites: RivalSite[];
   checkedAt: string;
   pagesRead: number;

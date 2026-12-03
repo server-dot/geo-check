@@ -69,6 +69,7 @@ export interface AuditJob {
   wcag?: import('./wcag-types').WcagReport | null;
   // 產品線作戰清單（公司內部用，見 lib/line-plan.ts）。一般用戶的回應會拿掉
   linePlan?: LinePlan | null;
+  seoReport?: import('./seo-report').SeoReport | null; // SEO 健檢報告（12-03，公司帳號按了才產生）
   // 這次健檢有 AI 步驟因為 OpenRouter 額度不足失敗（報告會缺幾塊），前端要標出來
   aiCreditShort?: boolean;
   error?: string;

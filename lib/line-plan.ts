@@ -145,12 +145,13 @@ ${links.map((l, i) => `[${i}] ${l.text} ${decodeURIComponent(new URL(l.url).path
 - 用客人聽得懂的類別當 name（例如「清潔」「抗老」），不要用商品暱稱。活動、會員、政策、公司介紹、組合優惠不算。${focus ? '照客人的需求分（要解決什麼問題、哪種品項），彼此不重疊。' : ''}
 - pages 只能填上面的編號，挑這條線的分類頁、商品頁，最多 6 個；一頁只放在最符合的那條線，優惠活動頁不要放。
 - 每條線 5 個 keywords。keyword 是客人會搜的字（2～12 字，不要品牌名，不要商品暱稱），要把商品暱稱換成大家的說法（潔顏露→洗面乳）。越多人會搜、越會拿來挑商品的排越前面；這些頁沒有在賣的東西不要寫。
+- 如果這個網站賣的是服務（接案、顧問、代操、課程），keyword 要用客人「找人做」時的說法（外包、顧問、公司、課程、費用、推薦），不要只寫技術名詞（「AI 網站開發」搜到的是 AI 架站工具，不是找人做的）。
 - words 是 keyword 拆出來、客人講的 1～2 個通用詞，不能是商品暱稱或品牌用語（例如 keyword「去黑頭洗面乳」→ words ["洗面乳","黑頭"]）。
 
 只回傳 JSON：{"lines":[{"name":"…","pages":[0],"keywords":[{"keyword":"…","words":["…"]}]}]}`;
   try {
     const p = parseJson<{ lines?: { name?: unknown; pages?: unknown; keywords?: unknown }[] }>(await askJson(prompt, apiKey, 2500, 'openai/gpt-4.1'));
-    return (p?.lines ?? [])
+    const lines: LineCandidate[] = (p?.lines ?? [])
       .filter((l) => typeof l.name === 'string' && Array.isArray(l.keywords))
       .map((l) => ({
         name: String(l.name).trim().slice(0, 16),
@@ -165,9 +166,46 @@ ${links.map((l, i) => `[${i}] ${l.text} ${decodeURIComponent(new URL(l.url).path
       }))
       .filter((l) => l.pages.length > 0 && l.keywords.length > 0)
       .slice(0, 6);
+    return await screenKeywords(lines, norm(parse(html).querySelector('title')?.text ?? origin), apiKey);
   } catch {
     return null;
   }
+}
+
+// 12-03 小積木：程式挑的「AI 網站開發」Google 前幾名是 manus、microsoft 的 AI 架站工具，「AI 企業內訓」混進大陸課程站，
+// 跟他（接案、顧問）不同路，看起來像在跟奇怪的人比。挑字前先查一次 Google 前 8 名的標題，問便宜模型「搜這個字的人是不是在找這種網站」，
+// 不是的標 off、排到後面、預設不勾。查不到就照原樣（不擋）。
+async function screenKeywords(lines: LineCandidate[], site: string, apiKey: string): Promise<LineCandidate[]> {
+  const key = process.env.SERPER_API_KEY;
+  if (!key || lines.length === 0) return lines;
+  const all = lines.flatMap((l) => l.keywords.map((k) => ({ line: l.name, keyword: k.keyword })));
+  const tops = await pool(all, 2, (x) =>
+    serper(x.keyword, key)
+      .then((d) => (d.organic ?? []).slice(0, 8).map((o) => `${o.title}（${hostnameOf(o.link)}）`))
+      .catch(() => null),
+  );
+  const asked = all.map((x, i) => ({ ...x, i, top: tops[i] })).filter((x) => x.top?.length);
+  if (asked.length === 0) return lines;
+  const prompt = `網站：${site}
+產品線：${lines.map((l) => l.name).join('、')}
+
+下面每個關鍵字附上 Google 台灣前幾名的標題（括號是網域）。請判斷：搜這個字的人，是不是在找「像這個網站這樣的店家／服務」？
+- 前幾名多半是同類的店家、品牌、服務商，或是在比較推薦這類店家 → fit=true
+- 前幾名多半是別種東西：自己動手的工具或軟體、百科教學、新聞、徵才、大陸網站，跟這個網站賣的不同路 → fit=false，why 用 20 字內白話說前面多是什麼（例如「前面多是 AI 架站工具」）
+
+${asked.map((x) => `[${x.i}] ${x.keyword}（${x.line}）\n${x.top!.map((t) => `  - ${t}`).join('\n')}`).join('\n')}
+
+只回傳 JSON：{"items":[{"i":0,"fit":true,"why":""}]}`;
+  const r = parseJson<{ items?: { i?: unknown; fit?: unknown; why?: unknown }[] }>(await askJson(prompt, apiKey, 1500, 'openai/gpt-4.1-mini').catch(() => ''));
+  const off = new Map<string, string>();
+  for (const it of r?.items ?? []) {
+    const x = all[Number(it.i)];
+    if (x && it.fit === false) off.set(`${x.line}|${x.keyword}`, typeof it.why === 'string' && it.why.trim() ? it.why.trim().slice(0, 24) : '前幾名在賣別的東西');
+  }
+  return lines.map((l) => ({
+    ...l,
+    keywords: l.keywords.map((k) => (off.has(`${l.name}|${k.keyword}`) ? { ...k, off: off.get(`${l.name}|${k.keyword}`) } : k)).sort((a, b) => Number(!!a.off) - Number(!!b.off)),
+  }));
 }
 
 export const has = (p: PageRead, field: 'title' | 'h1' | 'text', w: string): Tri => (!p.readable ? 'unknown' : p[field].toLowerCase().includes(w.toLowerCase()) ? 'yes' : 'no');

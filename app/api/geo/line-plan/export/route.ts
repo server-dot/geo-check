@@ -4,7 +4,7 @@ import { cleanPlan } from '@/lib/line-plan';
 import { buildDirections } from '@/lib/line-plan-directions';
 import { buildPlanWorkbook } from '@/lib/line-plan-excel';
 import { buildPlanHtml } from '@/lib/line-plan-html';
-import { planForum } from '@/lib/line-plan-view';
+import { askedRows, planForum } from '@/lib/line-plan-view';
 
 // 作戰清單下載：?format=xlsx（待辦＋網友在問什麼兩張表）或 html（整份報告，一個檔案就能開）。
 // 12-02 小積木：用戶選要報告版還是 Excel；原本的「開成 Google 試算表」拿掉。
@@ -13,7 +13,7 @@ export async function GET(req: NextRequest) {
   const r = await loadAdminReport(req, jobId);
   if (typeof r === 'string') return NextResponse.json({ error: ACCESS_ERROR[r][1] }, { status: ACCESS_ERROR[r][0] });
   if (!r.data.linePlan) return NextResponse.json({ error: '還沒有作戰清單' }, { status: 404 });
-  const plan = { ...cleanPlan(r.data.linePlan), directions: buildDirections(r.data.linePlan, r.data) };
+  const plan = { ...cleanPlan(r.data.linePlan), directions: buildDirections(r.data.linePlan, r.data), asked: askedRows(r.data.recommendVisibility, r.data.linePlan.keywords.map((k) => k.keyword)) };
   const forum = planForum(plan, r.data.recommendCandidates?.forumAll ?? []);
   const name = `${plan.brand}_作戰清單_${plan.checkedAt.slice(0, 10)}`;
   const disp = (ext: string) => `attachment; filename="plan.${ext}"; filename*=UTF-8''${encodeURIComponent(`${name}.${ext}`)}`;

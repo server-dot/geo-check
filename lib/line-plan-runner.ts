@@ -49,7 +49,7 @@ export function startLinePlan(
 
 // 預設挑字：每條產品線先拿第 1 個字，不夠再拿第 2 個，最多 MAX_LINE_KEYWORDS 個（跟畫面預設勾的一樣）
 export function defaultPicks(lines: Awaited<ReturnType<typeof suggestLines>>): LinePlanInput['picks'] {
-  const all = [0, 1].flatMap((n) => (lines ?? []).flatMap((l) => l.keywords.slice(n, n + 1).map((k) => ({ line: l.name, pages: l.pages, keyword: k.keyword, words: k.words }))));
+  const all = [0, 1].flatMap((n) => (lines ?? []).flatMap((l) => l.keywords.filter((k) => !k.off).slice(n, n + 1).map((k) => ({ line: l.name, pages: l.pages, keyword: k.keyword, words: k.words }))));
   return all.slice(0, MAX_LINE_KEYWORDS);
 }
 

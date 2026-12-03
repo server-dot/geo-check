@@ -5,13 +5,47 @@
 
 import { useEffect, useState } from "react";
 import { MAX_LINE_KEYWORDS, MAX_NAMED_RIVALS, estimateUsd, type LineCandidate, type LinePlan as BasePlan, pageName } from "@/lib/line-plan-types";
-import { AI_TEXT, cleanForumTitle, forumAdvice, pagePath, rankText, rivalSentences, type PlanForumPost } from "@/lib/line-plan-view";
+import { AI_TEXT, cleanForumTitle, forumAdvice, pagePath, rankText, rivalSentences, topSplit, topTitle, type PlanForumPost, type TopHit } from "@/lib/line-plan-view";
 import { ForumBoard } from "./ForumTags";
 
 type Plan = BasePlan & { forumPosts?: PlanForumPost[] };
 
 const TONE: Record<string, string> = { 高: "bg-fail/10 text-fail", 中: "bg-warn/15 text-warn", 低: "bg-inset text-ink2" };
 // 網友這塊的建議（12-02）：規則在 lib/line-plan-view.ts forumAdvice，下載的 HTML 也用
+function HitList({ hits, start = 1 }: { hits: TopHit[]; start?: number }) {
+  return (
+    <ol start={start} className="list-decimal space-y-1 pl-5">
+      {hits.map((t) => (
+        <li key={t.rank + t.url}>
+          <a href={t.url} target="_blank" rel="noopener noreferrer" className="plain-link" style={{ color: "var(--ink)" }}>
+            {topTitle(t)}
+          </a>{" "}
+          <span className="text-[13px] text-ink3">
+            {t.domain}
+            {t.isSelf ? "（你）" : ""}
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function TopHits({ top }: { top: TopHit[] }) {
+  if (!top.length) return <>—</>;
+  const { first, rest } = topSplit(top);
+  return (
+    <div className="min-w-[260px]">
+      <HitList hits={first} />
+      {rest.length > 0 && (
+        <details className="mt-1">
+          <summary className="cursor-pointer text-[14px] text-ink3">看第 4～{3 + rest.length} 名</summary>
+          <HitList hits={rest} start={4} />
+        </details>
+      )}
+    </div>
+  );
+}
+
 function ForumAdviceList({ plan }: { plan: Plan }) {
   const advice = forumAdvice(plan.forumPosts ?? [], plan.brand, [...new Set(plan.keywords.map((k) => k.line))]);
   if (!advice.length) return null;
@@ -162,7 +196,7 @@ export function LinePlan({ jobId }: { jobId: string }) {
       if (!d.lines) setErr(d.error ?? "讀不到產品線");
       else {
         setLines(d.lines);
-        setPicked(new Set([0, 1].flatMap((n) => d.lines!.flatMap((l) => l.keywords.slice(n, n + 1).map((k) => id(l.name, k.keyword)))).slice(0, MAX_LINE_KEYWORDS)));
+        setPicked(new Set([0, 1].flatMap((n) => d.lines!.flatMap((l) => l.keywords.filter((k) => !k.off).slice(n, n + 1).map((k) => id(l.name, k.keyword)))).slice(0, MAX_LINE_KEYWORDS)));
       }
     } catch {
       setErr("連線失敗，請再試一次");
@@ -231,6 +265,7 @@ export function LinePlan({ jobId }: { jobId: string }) {
                     >
                       {on ? "✓ " : ""}
                       {k.keyword}
+                      {k.off && <span className="ml-1.5 text-[13px] opacity-80">・{k.off}</span>}
                     </button>
                   );
                 })}
@@ -322,7 +357,7 @@ export function LinePlan({ jobId }: { jobId: string }) {
                   <tr>
                     <th className="px-5 py-2 font-medium">關鍵字</th>
                     <th className="px-3 py-2 font-medium">Google</th>
-                    <th className="px-3 py-2 font-medium">Google 前面是誰</th>
+                    <th className="px-3 py-2 font-medium">Google 前幾名（點標題看原文）</th>
                     {["Perplexity", "ChatGPT", "Google AI"].map((e) => (
                       <th key={e} className="px-3 py-2 font-medium">{e}</th>
                     ))}
@@ -333,8 +368,25 @@ export function LinePlan({ jobId }: { jobId: string }) {
                     <tr key={k.line + k.keyword} className="border-t border-line">
                       <td className="px-5 py-2.5 font-semibold text-ink">{k.keyword}</td>
                       <td className="px-3 py-2.5">{rankText(k.rank)}</td>
-                      <td className="px-3 py-2.5 text-ink2">{k.top.filter((t) => !t.isSelf && !t.isPlatform && (typeof k.rank !== "number" || t.rank < k.rank)).slice(0, 3).map((t) => t.domain).join("、") || "—"}</td>
+                      <td className="px-3 py-2.5 align-top text-ink2"><TopHits top={k.top} /></td>
                       {k.ai.map((a) => (
+                        <td key={a.engine} className={`px-3 py-2.5 ${a.state === "named" ? "text-ok" : a.state === "not" ? "text-fail" : "text-ink3"}`}>
+                          {AI_TEXT[a.state]}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                  {(plan.asked ?? []).length > 0 && (
+                    <tr className="border-t border-line bg-inset">
+                      <td colSpan={6} className="px-5 py-2 text-[14px] font-semibold text-ink2">健檢時問過的題目（沒重問，所以沒有 Google 名次）</td>
+                    </tr>
+                  )}
+                  {(plan.asked ?? []).map((q) => (
+                    <tr key={q.question} className="border-t border-line">
+                      <td className="px-5 py-2.5 font-semibold text-ink">{q.question}</td>
+                      <td className="px-3 py-2.5 text-ink3">—</td>
+                      <td className="px-3 py-2.5 text-ink3">—</td>
+                      {q.ai.map((a) => (
                         <td key={a.engine} className={`px-3 py-2.5 ${a.state === "named" ? "text-ok" : a.state === "not" ? "text-fail" : "text-ink3"}`}>
                           {AI_TEXT[a.state]}
                         </td>

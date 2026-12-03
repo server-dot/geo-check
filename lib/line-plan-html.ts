@@ -1,6 +1,6 @@
 import type { LinePlan } from './line-plan-types';
 import { pageName } from './line-plan-types';
-import { AI_TEXT, FORUM_KINDS, FORUM_SITES, cleanForumTitle, forumAdvice, forumKind, type ForumAdvice, pagePath, rankText, rivalSentences, type PlanForumPost } from './line-plan-view';
+import { AI_TEXT, FORUM_KINDS, FORUM_SITES, cleanForumTitle, forumAdvice, forumKind, type ForumAdvice, pagePath, rankText, rivalSentences, topSplit, topTitle, type PlanForumPost, type TopHit } from './line-plan-view';
 
 // 作戰清單「下載報告（HTML）」：一個檔案就能打開，不用登入、不連我們的網站。
 // 12-02 小積木：用戶可以選報告版（HTML）或 Excel。報告版「多點圖、不要細節到太誇張」：
@@ -8,6 +8,19 @@ import { AI_TEXT, FORUM_KINDS, FORUM_SITES, cleanForumTitle, forumAdvice, forumK
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 const link = (url: string, text: string) => (/^https?:\/\//.test(url) ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(text)}</a>` : esc(text));
+const hitLi = (t: TopHit) => `<li><a href="${esc(t.url)}" target="_blank" rel="noopener">${esc(topTitle(t))}</a> <span class="muted">${esc(t.domain)}${t.isSelf ? '（你）' : ''}</span></li>`;
+const topsHtml = (top: TopHit[]) => {
+  if (!top.length) return '<span class="muted">—</span>';
+  const { first, rest } = topSplit(top);
+  return `<ol>${first.map(hitLi).join('')}</ol>${rest.length ? `<details><summary>看第 4～${3 + rest.length} 名</summary><ol start="4">${rest.map(hitLi).join('')}</ol></details>` : ''}`;
+};
+// 健檢時問過的題目：沒查 Google，只有三家 AI
+const askedHtml = (rows: NonNullable<LinePlan['asked']>) =>
+  rows.length
+    ? `<tr><td colspan="6" class="sub">健檢時問過的題目（沒重問）</td></tr>${rows
+        .map((q) => `<tr><td class="b">${esc(q.question)}</td><td class="muted">—</td><td class="muted">—</td>${q.ai.map((a) => `<td class="nowrap ${a.state === 'named' ? 'y' : a.state === 'not' ? 'n' : 'muted'}">${AI_TEXT[a.state]}</td>`).join('')}</tr>`)
+        .join('')}`
+    : '';
 const section = (id: string, title: string, note: string, body: string) =>
   `<section id="${id}"><div class="h"><h2>${esc(title)}</h2>${note ? `<span>${esc(note)}</span>` : ''}</div>${body}</section>`;
 
@@ -84,19 +97,24 @@ export function buildPlanHtml(plan: LinePlan, forum: PlanForumPost[], logos: For
   const gFailed = kws.filter((k) => k.rank === 'failed').length;
   const aiAny = kws.filter((k) => k.ai.some((a) => a.state === 'named')).length;
   const perEngine = ENGINES.map((e, i) => ({ e, n: kws.filter((k) => k.ai[i]?.state === 'named').length }));
+  // 12-03 小積木：卡片只有數字看不出是哪幾個字 → 列出進第一頁的字和名次，一個都沒有就指去下面表格
+  const ranked = kws.filter((k) => typeof k.rank === 'number').sort((a, b) => (a.rank as number) - (b.rank as number));
+  const gNote = `${ranked.length ? `<ul class="muted">${ranked.map((k) => `<li>${esc(k.keyword)} 第 ${k.rank} 名</li>`).join('')}</ul>` : `<span class="muted">${n} 個字都不在第一頁</span>`}${gFailed ? `<span class="muted">${gFailed} 個字查詢失敗</span>` : ''}<a href="#position" class="muted">看每個字的名次 ↓</a>`;
+  const asked = plan.asked ?? [];
+  const askedNamed = asked.filter((q) => q.ai.some((a) => a.state === 'named')).length;
   const cards = `<div class="cards">
-<div class="card"><span class="cap">Google 第一頁</span><b>${onPage}<small> / ${n} 個字</small></b><div class="meter"><i style="width:${(onPage / Math.max(1, n)) * 100}%"></i></div><span class="muted">${gFailed ? `${gFailed} 個字查詢失敗` : '查詢的關鍵字裡，排在前 10 名的'}</span></div>
-<div class="card"><span class="cap">AI 有提到你</span><b>${aiAny}<small> / ${n} 個字</small></b>${perEngine.map((x) => `<div class="eng"><span>${x.e}</span><span class="track"><i style="width:${(x.n / Math.max(1, n)) * 100}%"></i></span><span>${x.n}</span></div>`).join('')}</div>
+<div class="card"><span class="cap">Google 第一頁</span><b>${onPage}<small> / ${n} 個字</small></b><div class="meter"><i style="width:${(onPage / Math.max(1, n)) * 100}%"></i></div>${gNote}</div>
+<div class="card"><span class="cap">AI 有提到你</span><b>${aiAny}<small> / ${n} 個字</small></b>${perEngine.map((x) => `<div class="eng"><span>${x.e}</span><span class="track"><i style="width:${(x.n / Math.max(1, n)) * 100}%"></i></span><span>${x.n}</span></div>`).join('')}${asked.length ? `<span class="muted">健檢問過的 ${asked.length} 題，有推你 ${askedNamed} 題${askedNamed ? `（${[...new Set(asked.flatMap((q) => q.ai.filter((a) => a.state === 'named').map((a) => a.engine)))].join('、')}）` : ''}</span>` : ''}</div>
 <div class="card"><span class="cap">網友發問</span><b>${forum.length}<small> 則</small></b><span class="muted">${[...new Set(forum.map((f) => f.site))].slice(0, 4).map(esc).join('、')}${forum.length ? ' 等' : ''}</span><a href="#forum" class="muted">看網友在問什麼 ↓</a></div>
 </div>`;
 
   // ② 現在的位置（12-02 小積木試過名次刻度圖，嫌太籠統 → 回到表格，留「Google 前面是誰」）
   const pos = section('position', '現在的位置', 'Google 第一頁和三家 AI 有沒有推你',
-    `<table><thead><tr><th>關鍵字</th><th>Google</th><th>Google 前面是誰</th>${ENGINES.map((e) => `<th>${e}</th>`).join('')}</tr></thead><tbody>${kws
-      .map((k) => `<tr><td class="b">${esc(k.keyword)}</td><td class="nowrap">${rankText(k.rank)}</td><td>${esc(k.top.filter((t) => !t.isSelf && !t.isPlatform && (typeof k.rank !== 'number' || t.rank < k.rank)).slice(0, 3).map((t) => t.domain).join('、') || '—')}</td>${k.ai
+    `<table><thead><tr><th>關鍵字</th><th>Google</th><th>Google 前幾名（點標題看原文）</th>${ENGINES.map((e) => `<th>${e}</th>`).join('')}</tr></thead><tbody>${kws
+      .map((k) => `<tr><td class="b">${esc(k.keyword)}</td><td class="nowrap">${rankText(k.rank)}</td><td class="tops">${topsHtml(k.top)}</td>${k.ai
         .map((a) => `<td class="nowrap ${a.state === 'named' ? 'y' : a.state === 'not' ? 'n' : 'muted'}">${AI_TEXT[a.state]}</td>`)
         .join('')}</tr>`)
-      .join('')}</tbody></table>`);
+      .join('')}${askedHtml(plan.asked ?? [])}</tbody></table>`);
 
   // ③ 大方向（12-02 試過圖示卡＋一句話，嫌太少 → 回到完整文字，保留圖示）
   const dirs = plan.directions?.length
@@ -166,11 +184,11 @@ section{background:var(--card);border:1px solid var(--line);border-radius:14px;p
 h3{font-size:16px;margin:18px 0 6px}a{color:var(--ink);text-decoration:underline;text-decoration-color:var(--goldInk);text-underline-offset:3px}
 .muted{color:var(--ink3);font-size:14px}details summary{cursor:pointer;color:var(--ink2);font-size:14px;margin-top:6px}
 .cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-bottom:18px}@media(max-width:720px){.cards{grid-template-columns:1fr}}
-.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px;display:flex;flex-direction:column;gap:6px}.cap{font-weight:600;color:var(--ink2)}.card>b{font-size:40px;line-height:1.1}.card .meter{flex:none}.card small{font-size:16px;font-weight:400;color:var(--ink3)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px;display:flex;flex-direction:column;gap:6px}.cap{font-weight:600;color:var(--ink2)}.card>b{font-size:40px;line-height:1.1}.card .meter{flex:none}.card small{font-size:16px;font-weight:400;color:var(--ink3)}.card ul{margin:0;padding-left:18px}
 .meter,.track{display:block;height:10px;background:#eef0f4;border-radius:5px;overflow:hidden;flex:1}.meter i,.track i{display:block;height:100%;background:var(--gold);border-radius:5px}
 .eng{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--ink2)}.eng span:first-child{width:78px}
 .ring{width:60px;height:60px;border-radius:50%;display:flex;align-items:center;justify-content:center}
-.b{font-weight:600}.nowrap{white-space:nowrap}
+.b{font-weight:600}td.sub{background:var(--inset,#f1efe6);color:var(--ink2);font-size:14px;font-weight:600}.nowrap{white-space:nowrap}.tops ol{margin:0;padding-left:20px}.tops li{margin:2px 0}.tops a{color:var(--ink)}
 table{width:100%;border-collapse:collapse;font-size:15px}th{text-align:left;font-weight:500;color:var(--ink3);font-size:14px;padding:6px 10px;border-bottom:1px solid var(--line)}td{padding:8px 10px;border-top:1px solid var(--line);vertical-align:top}
 ol.dirs{list-style:none;margin:0;padding:0}ol.dirs>li{display:flex;gap:14px;padding:12px 0;border-top:1px solid var(--line)}ol.dirs>li:first-child{border:0;padding-top:0}ol.dirs p{margin:4px 0;color:var(--ink2)}ol.dirs ul{margin:4px 0;padding-left:18px}.ring.sm{width:44px;height:44px;flex:none}
 ul.todos{list-style:none;margin:0;padding:0}ul.todos li{display:grid;grid-template-columns:44px 1fr auto;gap:12px;align-items:baseline;padding:8px 0;border-bottom:1px solid var(--line)}ul.todos li:last-child{border:0}ul.todos p{margin:2px 0 0}

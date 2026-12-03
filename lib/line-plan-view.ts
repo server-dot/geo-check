@@ -1,4 +1,4 @@
-import type { LinePlan } from './line-plan-types';
+import type { AskedRow, LinePlan } from './line-plan-types';
 import type { RealQuestionSource } from './geo-real-questions';
 
 // 作戰清單畫面、下載的 HTML、Excel 共用的整理規則（不叫 AI、不花錢）。
@@ -119,12 +119,12 @@ export interface ForumAdvice {
 }
 const STOP = /^(請問|請益|問題|討論|大家|什麼|甚麼|推薦|有沒|沒有|可以|一下|有人|嗎|呢|吧|好嗎|怎麼|如何|哪裡|哪家|今年|一個|這個|那個|你們|我們|自己|分享|看板|精華|第二|第三)$/;
 const cjk = (t: string) => (cleanForumTitle(t).match(/[一-鿿]+/g) ?? []).join(' ');
-// 最常出現的詞：3～4 個中文字優先（沒有才用 2 個字），至少出現在 4 則標題；短詞被長詞蓋掉就不列（「交換」被「交換禮物」蓋掉）
+// 最常出現的詞：3～6 個中文字優先（沒有才用 2 個字），至少出現在 4 則標題；短詞被長詞蓋掉就不列（「交換」被「交換禮物」蓋掉）
 export function forumTopics(forum: PlanForumPost[], skip: string[] = []): { word: string; posts: PlanForumPost[] }[] {
   const count = new Map<string, Set<number>>();
   forum.forEach((f, i) => {
     const t = cjk(f.title);
-    for (let n = 2; n <= 4; n++)
+    for (let n = 2; n <= 6; n++)
       for (let k = 0; k + n <= t.length; k++) {
         const w = t.slice(k, k + n);
         if (/\s/.test(w) || STOP.test(w) || skip.some((s) => s.includes(w))) continue;
@@ -207,4 +207,28 @@ export function forumAdvice(forum: PlanForumPost[], brand: string, lines: string
     fresh.forEach((f) => used.add(f.link));
     return { ...a, examples: fresh };
   });
+}
+
+// 12-03 小積木：「Google 前面是誰」只列網域，看起來像在跟 manus、microsoft 比 → 改列標題＋連結，點了看原文；前 3 名直接列，其他收在「前 10 名」
+export type TopHit = { rank: number; domain: string; url: string; title: string; isSelf: boolean; isPlatform: boolean };
+export const topTitle = (t: TopHit) => {
+  if (!t.title || /^https?:\/\//.test(t.title)) return '（沒抓到標題，點了看原文）';
+  const x = (t.title || '').replace(/\s*[|｜–—-]\s*[^|｜–—-]{1,30}$/, '').trim() || t.title || t.domain;
+  return x.length > 34 ? `${x.slice(0, 33)}…` : x;
+};
+export const topSplit = (top: TopHit[]) => ({ first: top.slice(0, 3), rest: top.slice(3, 10) });
+
+// 12-03 小積木：「怎可能都 0」——作戰清單只看新查的關鍵字，健檢時問過、Perplexity 有推他的題目沒列進來。
+// 健檢那幾題直接帶進「現在的位置」，不重問、不花錢。
+type AskedSource = { questions: { question: string; google?: string; results: { engine: string; namedSelf: boolean }[] }[] } | null | undefined;
+export function askedRows(rv: AskedSource, skip: string[] = []): AskedRow[] {
+  return (rv?.questions ?? [])
+    .filter((q) => !skip.includes(q.question))
+    .map((q) => ({
+      question: q.question,
+      ai: ['Perplexity', 'ChatGPT', 'Google'].map((e) => {
+        const a = q.results.find((x) => x.engine.startsWith(e));
+        return { engine: e === 'Google' ? 'Google AI 摘要' : e, state: a ? (a.namedSelf ? 'named' : 'not') : e === 'Google' && q.google === 'absent' ? 'absent' : 'failed' } as AskedRow['ai'][number];
+      }),
+    }));
 }

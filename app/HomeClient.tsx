@@ -40,6 +40,7 @@ interface MeResponse {
 
 import { CompetitorCompare } from "@/components/report/CompetitorCompare";
 import { LinePlan } from "@/components/report/LinePlan";
+import { SeoReportPanel } from "@/components/report/SeoReportPanel";
 import { ForumTags } from "@/components/report/ForumTags";
 import { SeoKeywords } from "@/components/report/SeoKeywords";
 import { OverviewBoard } from "@/components/report/OverviewBoard";
@@ -3498,6 +3499,7 @@ export default function HomeClient({
               items={reportKind === "seo" ? [
                 { id: "seo-overview", label: "SEO 總覽" },
                 { id: "seo-keywords", label: "關鍵字排名" },
+                ...(me?.admin && reportJobId ? [{ id: "seo-report", label: "SEO 報告（內部）" }] : []),
                 ...(status?.audit && status.schemaCards ? [{ id: "schema", label: "結構化資料" }] : []),
                 ...(status?.audit ? [{ id: "audit", label: "深度健檢明細" }] : []),
               ] : [
@@ -3799,6 +3801,11 @@ export default function HomeClient({
             {reportKind === "seo" && (
               <DashSection id="seo-keywords" title="關鍵字排名" desc="客人在 Google 搜這些字時，你在第一頁排第幾、前面是誰、你的網頁可以補什麼">
                 <SeoKeywords jobId={reportJobId} initial={status?.seoKeywords} onDone={(r) => setStatus((s) => (s ? { ...s, seoKeywords: r } : s))} />
+              </DashSection>
+            )}
+            {reportKind === "seo" && me?.admin && reportJobId && (
+              <DashSection id="seo-report" title="SEO 報告（內部）" desc="照顧問報告的格式：各類分數、最需要先處理的問題、改善時程，可下載。只有公司帳號看得到">
+                <SeoReportPanel jobId={reportJobId} />
               </DashSection>
             )}
             {reportKind === "seo" && status?.audit && status.schemaCards && (
