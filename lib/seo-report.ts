@@ -245,6 +245,28 @@ const mainText = (html: string) => {
   const best = cands.filter((t) => t.length >= 200).sort((a, b) => b.length - a.length)[0];
   return best ?? all;
 };
+// 商品特色文字：結構化資料的商品說明，加上平台塞在網頁程式資料裡的商品特色（91APP 的 ShortDescription，原始 HTML 看不到內文）
+function jsonString(html: string, key: string): string {
+  const at = html.indexOf(`"${key}":"`);
+  if (at < 0) return '';
+  let i = at + key.length + 4;
+  const start = i;
+  while (i < html.length && i - start < 8000) {
+    if (html[i] === '\\') i += 2;
+    else if (html[i] === '"') break;
+    else i++;
+  }
+  try {
+    return JSON.parse(`"${html.slice(start, i)}"`) as string;
+  } catch {
+    return '';
+  }
+}
+const htmlText = (h: string) => parse(h).textContent.replace(/\s+/g, ' ').trim();
+function sellingPoints(p: Fetched): string {
+  const prod = p.facts?.jsonLdNodes.find((n) => [n['@type']].flat().includes('Product'));
+  return [typeof prod?.description === 'string' ? htmlText(prod.description) : '', htmlText(jsonString(p.html, 'ShortDescription'))].filter(Boolean).join(' ').slice(0, 1500);
+}
 const visibleLen = (html: string) => [...visibleText(html).replace(/\s/g, '')].length;
 // 已下架／不存在／空分類：平台常回 200 但頁面寫著這些字
 const DEAD = /商品頁已關閉|商品已下架|已關閉或不存在|找不到(?:此|這個|該)?(?:頁面|商品)|頁面不存在|共\s*0\s*項商品|page not found|404 not found/i;
@@ -340,7 +362,7 @@ export async function runSeoReport(origin: string, onStep: (s: string) => void =
     // 全部商品頁的原始 HTML：描述在 meta，內部備註常藏在網頁程式的資料裡
     const fetchedUrls = new Map(pages.map((p) => [norm(p.url), p]));
     const allProducts = await pool((byKind.get('product') ?? []).slice(0, 150), 6, async (u) => fetchedUrls.get(norm(u)) ?? fetchPage(u, origin, 'product'));
-    const descs = allProducts.filter((p) => p.status === 200 && p.facts).map((p) => ({ url: p.url, title: p.facts!.title, description: p.facts!.description, html: p.html }));
+    const descs = allProducts.filter((p) => p.status === 200 && p.facts).map((p) => ({ url: p.url, title: p.facts!.title, description: p.facts!.description, points: sellingPoints(p) }));
     if (cps.length) {
       const c = await contentIssues(cps, apiKey, descs).catch((e) => (console.error('seo-content', e), null));
       if (c) content = { ...content, good: c.good, issues: c.issues, score: scoreOf(c.issues) };
@@ -379,7 +401,7 @@ export async function runSeoReport(origin: string, onStep: (s: string) => void =
     else tech.good.push(`robots.txt 設定合理${declared.length ? '，並有標示網站地圖位置' : ''}`);
   } else tech.issues.push({ title: '沒有 robots.txt', priority: '低', stage: 2, quick: true, detail: `${origin}/robots.txt 打不開（${robots.status || '連不上'}）。`, fix: '加一個 robots.txt，擋購物車、會員頁，並標示網站地圖位置。' });
 
-  if (sm.files.length === 0) tech.issues.push({ title: '找不到網站地圖', priority: '高', stage: 2, quick: true, detail: 'robots.txt 沒標示，/sitemap.xml 也打不開。', fix: `${where}後台開啟網站地圖，並到 Google Search Console 提交。` });
+  if (sm.files.length === 0) tech.issues.push({ title: '找不到網站地圖', priority: '中', stage: 2, quick: true, detail: 'robots.txt 沒標示，/sitemap.xml 也打不開。', fix: `${where}後台開啟網站地圖，並到 Google Search Console 提交。` });
   else {
     const searchN = rawByKind.get('search') ?? 0;
     if (searchN >= 5)
@@ -561,7 +583,7 @@ export async function runSeoReport(origin: string, onStep: (s: string) => void =
     sm.locs.length ? `網站地圖共列出 ${sm.locs.length} 個網址（${kinds.map(([k, v]) => `${KIND_LABEL[k]} ${rawByKind.get(k) ?? v.length}`).join('、')}）。` : '沒有找到網站地圖。',
     `本次抽樣檢測首頁、${[...new Set(full.map((p) => KIND_LABEL[p.kind]))].filter((k) => k !== '首頁').join('、')}共 ${full.length} 頁${(byKind.get('category')?.length ?? 0) > 6 ? `，分類頁 ${pages.filter((p) => p.kind === 'category').length} 筆全數檢查收錄設定` : ''}${menuPages.length ? `，首頁選單 ${menuPages.length} 個連結逐一點開` : ''}。`,
     speeds.length ? (viaPsi ? '網站速度為 Google PageSpeed 手機模擬單次測試，數字僅供參考方向。' : '網站速度為手機模擬單次測試（一般 4G 網速、手機 CPU 降速 4 倍），分數依主要畫面出現的秒數換算：2.5 秒內 90 分、4 秒內 60 分、更慢的往下扣；跟 PageSpeed 的分數算法不同，僅供參考方向。') : '',
-    '分數由程式依檢查結果計算：每類從 100 分起，緊急扣 25、高扣 12、中扣 6、低扣 3。',
+    '各類分數由程式依檢查結果計算：每類從 100 分起，緊急扣 25、高扣 12、中扣 6、低扣 3。總分依權重加總：技術 22%、內容品質 23%、頁面 20%、結構化資料 10%、網站速度 10%、AI 搜尋準備度 10%、圖片 5%。優先度：緊急＝會擋收錄或被處罰，高＝明顯影響排名，中＝可以優化，低＝有空再做。',
     contentRead ? `內容品質由 AI 讀 ${contentRead} 頁內文${contentDescs ? `與全部 ${contentDescs} 個商品頁的描述` : ''}找出問題，每條都附頁面原文、程式核對原文確實存在才列出；是否違規仍以專業法規判斷為準。` : '',
     'Google 實際收錄與排名需要 Google Search Console 權限，本次未納入。',
     ...notes,
@@ -571,8 +593,11 @@ export async function runSeoReport(origin: string, onStep: (s: string) => void =
   return { origin, host, checkedAt: new Date().toISOString(), siteKind, platform, categories, method };
 }
 
+// 總分照 claude-seo 的 seo-audit skill 權重（m2 那份 PDF 就是它做的）；沒查到的類別不算，其餘按比例放大
+const WEIGHT: Record<string, number> = { tech: 22, content: 23, onpage: 20, schema: 10, speed: 10, ai: 10, img: 5 };
 export const overallScore = (r: SeoReport) => {
-  const s = r.categories.filter((c) => c.score !== null);
-  return s.length ? Math.round(s.reduce((a, c) => a + c.score!, 0) / s.length) : 0;
+  const s = r.categories.filter((c) => c.score !== null && WEIGHT[c.id]);
+  const w = s.reduce((a, c) => a + WEIGHT[c.id], 0);
+  return w ? Math.round(s.reduce((a, c) => a + c.score! * WEIGHT[c.id], 0) / w) : 0;
 };
 export const allIssues = (r: SeoReport) => r.categories.flatMap((c) => c.issues.map((i) => ({ ...i, cat: c.name }))).sort((a, b) => PRIORITY_ORDER.indexOf(a.priority) - PRIORITY_ORDER.indexOf(b.priority));
