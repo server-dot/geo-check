@@ -59,7 +59,7 @@ export function SeoReportPanel({ jobId }: { jobId: string }) {
   if (busy === "run")
     return (
       <div className="rounded-xl border border-line bg-card p-5">
-        <p className="text-[16px] font-semibold text-ink">正在產生 SEO 報告（約 2～3 分鐘）</p>
+        <p className="text-[16px] font-semibold text-ink">正在產生 SEO 報告（約 3 分鐘）</p>
         <p className="mt-1 text-[15px] text-ink2">{step}</p>
       </div>
     );
@@ -70,7 +70,7 @@ export function SeoReportPanel({ jobId }: { jobId: string }) {
       {err && <p className="text-[15px] text-fail">{err}</p>}
       {!report ? (
         <div className="rounded-xl border border-line bg-card p-5">
-          <p className="text-[15px] text-ink2">讀完整份網站地圖、抽查各類頁面、點開首頁選單每個連結、量手機速度，產出跟顧問報告同格式的 SEO 健檢報告。不花錢，約 2～3 分鐘。</p>
+          <p className="text-[15px] text-ink2">讀完整份網站地圖、抽查各類頁面、點開首頁選單每個連結、AI 讀商品和文章找內容問題、量手機速度，產出跟顧問報告同格式的 SEO 健檢報告。每份約 US$0.1，約 3 分鐘。</p>
           <button type="button" onClick={() => void start()} className="btn-lime mt-4 px-5 py-2.5 text-[15px]">
             產生 SEO 報告
           </button>
@@ -121,7 +121,7 @@ export function SeoReportPanel({ jobId }: { jobId: string }) {
                   </li>
                 ))}
               </ol>
-              <p className="mt-3 text-[13px] text-ink3">完整的問題說明、建議做法、改善時程在下載的報告裡。內容品質（商品描述、法規用語）這版還沒查。</p>
+              <p className="mt-3 text-[13px] text-ink3">完整的問題說明、原文、建議做法、改善時程在下載的報告裡。</p>
             </div>
           )}
         </>

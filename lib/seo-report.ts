@@ -10,6 +10,7 @@ import { extractPageFacts, fetchWithTimeout, readTextCapped, type PageFacts } fr
 import { guardedFetch } from './geo-url-guard';
 import { renderedHtml } from './rendered-html';
 import { measureSpeed } from './page-speed-local';
+import { contentIssues, type ContentPage } from './seo-content';
 
 export type SeoPriority = '緊急' | '高' | '中' | '低';
 export interface SeoIssue {
@@ -234,13 +235,25 @@ const visibleText = (html: string) => {
   body.querySelectorAll('script, style, noscript, template').forEach((e) => e.remove());
   return body.textContent.replace(/\s+/g, ' ');
 };
+// 內文：挑字最多的 main／article／內容區，沒有就整頁（選單、頁尾會吃掉 AI 能讀的字數）
+const mainText = (html: string) => {
+  const root = parse(html);
+  root.querySelectorAll('script, style, noscript, template, nav, header, footer').forEach((e) => e.remove());
+  const body = root.querySelector('body') ?? root;
+  const all = body.textContent.replace(/\s+/g, ' ').trim();
+  const cands = root.querySelectorAll('main, article, [role="main"], [class*="content"], [class*="Content"], [id*="content"], [class*="detail"], [class*="Detail"]').map((e) => e.textContent.replace(/\s+/g, ' ').trim());
+  const best = cands.filter((t) => t.length >= 200).sort((a, b) => b.length - a.length)[0];
+  return best ?? all;
+};
 const visibleLen = (html: string) => [...visibleText(html).replace(/\s/g, '')].length;
 // 已下架／不存在／空分類：平台常回 200 但頁面寫著這些字
 const DEAD = /商品頁已關閉|商品已下架|已關閉或不存在|找不到(?:此|這個|該)?(?:頁面|商品)|頁面不存在|共\s*0\s*項商品|page not found|404 not found/i;
 
-export async function runSeoReport(origin: string, onStep: (s: string) => void = () => {}): Promise<SeoReport> {
+export async function runSeoReport(origin: string, onStep: (s: string) => void = () => {}, apiKey = process.env.OPENROUTER_API_KEY ?? ''): Promise<SeoReport> {
   const host = new URL(origin).host;
   const notes: string[] = [];
+  let contentRead = 0;
+  let contentDescs = 0;
 
   onStep('讀 robots.txt 和網站地圖…');
   const robots = await text(`${origin}/robots.txt`);
@@ -308,6 +321,34 @@ export async function runSeoReport(origin: string, onStep: (s: string) => void =
   const fetchedMap = new Map(pages.map((p) => [norm(p.url), p]));
   const menuChecked = await pool(menuLinks.filter((u) => !fetchedMap.has(norm(u))), 4, (u) => fetchPage(u, origin, kindOf(u)));
   const menuPages = [...menuLinks.map((u) => fetchedMap.get(norm(u))).filter((p): p is Fetched => !!p), ...menuChecked];
+
+  // 內容品質：讀程式跑完後的文字（91APP 原始 HTML 內文是 0 字），AI 找問題、程式核對原文
+  let content: SeoCategory = { id: 'content', name: '內容品質', score: null, good: [], issues: [] };
+  if (apiKey && homeRendered) {
+    onStep('讀商品頁和文章內容…');
+    const readList = [...ok.filter((p) => p.kind === 'product').slice(0, 5), ...ok.filter((p) => p.kind === 'article').slice(0, 4)];
+    const cps: ContentPage[] = [];
+    for (const p of readList) {
+      const h = rendered.get(p.url) ?? (await renderedHtml(p.url));
+      if (!h) continue;
+      rendered.set(p.url, h);
+      const f = extractPageFacts(h, p.url, 1, 200, true, origin);
+      cps.push({ url: p.url, label: KIND_LABEL[p.kind], title: f.title, description: f.description, text: mainText(h) });
+    }
+    const home2 = rendered.get(home.url);
+    if (home2) cps.push({ url: home.url, label: '首頁', title: home.facts?.title ?? '', description: home.facts?.description ?? '', text: mainText(home2) });
+    // 全部商品頁的原始 HTML：描述在 meta，內部備註常藏在網頁程式的資料裡
+    const fetchedUrls = new Map(pages.map((p) => [norm(p.url), p]));
+    const allProducts = await pool((byKind.get('product') ?? []).slice(0, 150), 6, async (u) => fetchedUrls.get(norm(u)) ?? fetchPage(u, origin, 'product'));
+    const descs = allProducts.filter((p) => p.status === 200 && p.facts).map((p) => ({ url: p.url, title: p.facts!.title, description: p.facts!.description, html: p.html }));
+    if (cps.length) {
+      const c = await contentIssues(cps, apiKey, descs).catch((e) => (console.error('seo-content', e), null));
+      if (c) content = { ...content, good: c.good, issues: c.issues, score: scoreOf(c.issues) };
+      contentRead = cps.length;
+      contentDescs = descs.length;
+    }
+  }
+  if (content.score === null) notes.push('內容品質這次沒讀到頁面，沒有評分');
 
   onStep('量網站速度…');
   const speedTargets = [home, firstOf('product'), firstOf('article')].filter((p): p is Fetched => !!p && p.status === 200);
@@ -513,7 +554,7 @@ export async function runSeoReport(origin: string, onStep: (s: string) => void =
     else speed.good.push(line);
   }
 
-  const categories = [tech, onpage, schema, ai, img, speed];
+  const categories = [tech, content, onpage, schema, ai, img, speed];
   const kinds = [...byKind.entries()].sort((a, b) => b[1].length - a[1].length);
   const siteKind = shop ? `電商網站${platform ? `（${platform} 平台）` : ''}` : `網站${platform ? `（${platform}）` : ''}`;
   const method = [
@@ -521,7 +562,8 @@ export async function runSeoReport(origin: string, onStep: (s: string) => void =
     `本次抽樣檢測首頁、${[...new Set(full.map((p) => KIND_LABEL[p.kind]))].filter((k) => k !== '首頁').join('、')}共 ${full.length} 頁${(byKind.get('category')?.length ?? 0) > 6 ? `，分類頁 ${pages.filter((p) => p.kind === 'category').length} 筆全數檢查收錄設定` : ''}${menuPages.length ? `，首頁選單 ${menuPages.length} 個連結逐一點開` : ''}。`,
     speeds.length ? (viaPsi ? '網站速度為 Google PageSpeed 手機模擬單次測試，數字僅供參考方向。' : '網站速度為手機模擬單次測試（一般 4G 網速、手機 CPU 降速 4 倍），分數依主要畫面出現的秒數換算：2.5 秒內 90 分、4 秒內 60 分、更慢的往下扣；跟 PageSpeed 的分數算法不同，僅供參考方向。') : '',
     '分數由程式依檢查結果計算：每類從 100 分起，緊急扣 25、高扣 12、中扣 6、低扣 3。',
-    'Google 實際收錄與排名需要 Google Search Console 權限，本次未納入。內容品質（商品描述是否寫錯、法規用語）需要人工或 AI 逐頁閱讀，本版未納入。',
+    contentRead ? `內容品質由 AI 讀 ${contentRead} 頁內文${contentDescs ? `與全部 ${contentDescs} 個商品頁的描述` : ''}找出問題，每條都附頁面原文、程式核對原文確實存在才列出；是否違規仍以專業法規判斷為準。` : '',
+    'Google 實際收錄與排名需要 Google Search Console 權限，本次未納入。',
     ...notes,
   ]
     .filter(Boolean)
