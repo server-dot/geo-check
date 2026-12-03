@@ -13,109 +13,141 @@ const MAX = 3;
 // 11-18 小積木看第一版：「我要怎讀？」——兩欄等重、十名清單和五點建議全攤開，不知道先看哪。
 // 改成固定的閱讀順序：最上面一張總表（每個關鍵字一行：排名＋一句話）→ 每個關鍵字一張卡，
 // 第一眼只有「為什麼」一句＋「先補這段」一點＋建議標題；其他建議、第一頁 10 個結果收進展開（11-21 報告太多字）。
-const rankText = (r: KeywordRank) => (r.selfRank ? `第 ${r.selfRank} 名` : "第一頁沒有你");
 
-function Summary({ rows }: { rows: KeywordRank[] }) {
+// 12-03 小積木：「好醜不直觀」。拿掉跟卡片重複的總表，最上面一句結論；
+// 每個關鍵字一張卡：左邊大字名次，右邊為什麼＋先補這段＋建議標題；下面一排 10 格就是 Google 第一頁（你在哪格一眼看到）
+function Headline({ rows }: { rows: KeywordRank[] }) {
+  const hit = rows.filter((r) => r.selfRank);
   return (
-    <div className="overflow-hidden rounded-[10px] border border-line bg-card">
-      <table className="w-full text-[15px]">
-        <thead className="bg-inset/60 text-[13px] text-ink3">
-          <tr>
-            <th className="px-4 py-2 text-left font-normal">關鍵字</th>
-            <th className="px-4 py-2 text-left font-normal">你的排名</th>
-            <th className="hidden px-4 py-2 text-left font-normal md:table-cell">差在哪</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.keyword} className="border-t border-line align-top">
-              <td className="px-4 py-2.5 font-medium text-ink">
-                <a href={`#kw-${encodeURIComponent(r.keyword)}`} className="report-table-link">
-                  {r.keyword}
-                </a>
-              </td>
-              <td className={`whitespace-nowrap px-4 py-2.5 font-bold ${r.selfRank ? "text-[var(--goldInk)]" : "text-ink2"}`}>{rankText(r)}</td>
-              <td className="hidden px-4 py-2.5 text-ink2 md:table-cell">{r.verdict || "—"}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 rounded-[10px] border border-line bg-card px-5 py-4">
+      <p className="text-[17px] font-bold text-ink">
+        查了 {rows.length} 個字，<span className={hit.length ? "text-[var(--goldInk)]" : "text-fail"}>{hit.length} 個</span>在 Google 第一頁
+      </p>
+      {hit.length > 0 && <p className="text-[15px] text-ink2">{hit.map((r) => `${r.keyword} 第 ${r.selfRank} 名`).join("、")}</p>}
     </div>
+  );
+}
+
+// Google 第一頁 10 格：金色＝你、灰色＝討論區／平台、白色＝其他網站
+function SerpStrip({ r }: { r: KeywordRank }) {
+  return (
+    <div>
+      <div className="grid grid-cols-11 gap-1">
+        {r.top.map((t) => (
+          <a
+            key={t.rank}
+            href={t.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            title={`${t.rank}. ${t.domain}｜${t.title}`}
+            style={{ textDecoration: "none" }}
+            className={`flex h-9 flex-col items-center justify-center rounded border text-[12px] leading-tight no-underline ${t.isSelf ? "border-[var(--goldInk)] bg-lime font-bold text-ink" : t.isPlatform ? "border-line bg-inset text-ink3" : "border-line bg-card text-ink2 hover:border-ink"}`}
+          >
+            <span className="tabular-nums">{t.rank}</span>
+            <span className="w-full truncate px-0.5 text-center text-[10px]">{t.isSelf ? "你" : t.domain.replace(/^www\./, "").split(".")[0]}</span>
+          </a>
+        ))}
+        {!r.selfRank && (
+          <span className="col-start-11 flex h-9 flex-col items-center justify-center rounded border border-dashed border-[var(--goldInk)] text-[12px] leading-tight text-[var(--goldInk)]">
+            <span>你</span>
+            <span className="text-[10px]">10 名外</span>
+          </span>
+        )}
+      </div>
+      <p className="mt-1 text-[12px] text-ink3">Google 第一頁：金色是你、灰色是討論區或平台</p>
+      {/* 12-03 小積木：「原文呢」——標題直接列出來，點了開原文；前 3 個攤開，其他收起來 */}
+      <TopList items={r.top.slice(0, 3)} />
+      {r.top.length > 3 && (
+        <details className="mt-1">
+          <summary className="cursor-pointer text-[14px] font-medium text-ink2">第 4～{r.top.length} 名</summary>
+          <TopList items={r.top.slice(3)} />
+        </details>
+      )}
+    </div>
+  );
+}
+
+function TopList({ items }: { items: KeywordRank["top"] }) {
+  return (
+    <ol className="mt-2 space-y-1 text-[15px]">
+      {items.map((t) => (
+        <li key={t.rank} className={`flex gap-2 rounded px-1.5 py-0.5 ${t.isSelf ? "bg-lime/20" : ""}`}>
+          <span className="w-[1.4em] shrink-0 text-right tabular-nums text-ink3">{t.rank}</span>
+          <span className="min-w-0 flex-1">
+            <a href={t.url} target="_blank" rel="noopener noreferrer" className={`report-table-link ${t.isSelf ? "font-bold" : ""}`}>
+              {t.title || t.domain}
+            </a>
+            <span className="ml-2 text-[13px] text-ink3">
+              {t.domain.replace(/^www\./, "")}
+              {t.isPlatform ? "・討論區／平台" : ""}
+            </span>
+          </span>
+        </li>
+      ))}
+    </ol>
   );
 }
 
 function Result({ r }: { r: KeywordRank }) {
   const [first, ...rest] = r.todos;
-  const rivalNames = r.rivals.map((p) => new URL(p.url).hostname.replace(/^www\./, ""));
   return (
     <div id={`kw-${encodeURIComponent(r.keyword)}`} className="scroll-mt-4 rounded-[10px] border border-line bg-card p-5">
-      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <p className="text-[17px] font-bold text-ink">{r.keyword}</p>
-        <span className={`rounded-full px-2.5 py-0.5 text-[13px] font-bold ${r.selfRank ? "bg-lime text-ink" : "border border-line bg-inset text-ink2"}`}>{rankText(r)}</span>
-      </div>
-
-      {r.verdict ? (
-        <>
-          <p className="mt-3 text-[16px] font-medium leading-relaxed text-ink">{r.verdict}</p>
-          {r.selfPage && rivalNames.length > 0 && (
-            <p className="mt-1 text-[13px] text-ink3">
-              比的是你的
-              <a href={r.selfPage.url} target="_blank" rel="noopener noreferrer" className="report-table-link mx-1">
-                {r.selfPage.title.split(/[｜|]/)[0].trim() || "網頁"}
-              </a>
-              和排在前面的 {rivalNames.join("、")}
-            </p>
+      <div className="grid gap-5 sm:grid-cols-[110px_minmax(0,1fr)]">
+        <div className={`flex flex-col items-center justify-center rounded-lg py-3 ${r.selfRank ? "bg-lime/25" : "bg-inset"}`}>
+          {r.selfRank ? (
+            <>
+              <span className="text-[40px] font-bold leading-none tabular-nums text-ink">{r.selfRank}</span>
+              <span className="mt-1 text-[13px] text-ink2">Google 第 {r.selfRank} 名</span>
+            </>
+          ) : (
+            <>
+              <span className="text-[22px] font-bold leading-none text-ink3">未上榜</span>
+              <span className="mt-1 text-[13px] text-ink3">第一頁沒有你</span>
+            </>
           )}
-
+        </div>
+        <div className="min-w-0">
+          <p className="text-[18px] font-bold text-ink">{r.keyword}</p>
+          {r.verdict ? <p className="mt-1 text-[16px] leading-relaxed text-ink">{r.verdict}</p> : <p className="mt-1 text-[15px] text-ink3">這次沒有產生建議，可以重查一次。</p>}
           {first && (
-            <div className="mt-4 rounded-lg border border-lime/60 bg-lime/[.08] px-4 py-3">
+            <div className="mt-3 rounded-lg border border-lime/60 bg-lime/[.08] px-4 py-3">
               <p className="text-[13px] font-semibold text-[var(--goldInk)]">先補這段</p>
               <p className="mt-0.5 text-[15px] leading-relaxed text-ink">{first.what}</p>
             </div>
           )}
           {r.titleSuggestion && (
             <p className="mt-3 text-[15px]">
-              <span className="text-ink3">網頁標題（Google 結果上那行藍字）改成：</span>
+              <span className="mr-2 rounded bg-inset px-2 py-0.5 text-[13px] text-ink2">建議網頁標題</span>
               <span className="font-medium text-ink">{r.titleSuggestion}</span>
             </p>
           )}
-        </>
-      ) : (
-        <p className="mt-3 text-[15px] text-ink3">排在前面的大多是討論區、社群或平台，沒有同行的網站可以比，這次不給建議。</p>
-      )}
+          {r.selfPage && (
+            <p className="mt-2 text-[13px] text-ink3">
+              要改的是這頁：
+              <a href={r.selfPage.url} target="_blank" rel="noopener noreferrer" className="report-table-link">
+                {r.selfPage.title.split(/[｜|]/)[0].trim() || r.selfPage.url}
+              </a>
+            </p>
+          )}
+        </div>
+      </div>
 
-      <div className="mt-4 space-y-2 border-t border-line pt-3">
-        {rest.length > 0 && (
-          <details>
-            <summary className="cursor-pointer text-[14px] font-medium text-ink2">還可以補的 {rest.length} 點</summary>
-            <ul className="mt-2 space-y-2 pl-1">
-              {rest.map((t) => (
-                <li key={t.what} className="text-[15px] leading-relaxed text-ink">
-                  • {t.what}
-                  {t.basis && <span className="block pl-3 text-[13px] text-ink3">為什麼：{t.basis}</span>}
-                </li>
-              ))}
-            </ul>
-          </details>
-        )}
-        <details>
-          <summary className="cursor-pointer text-[14px] font-medium text-ink2">Google 第一頁是誰</summary>
-          <ol className="mt-2 space-y-1 text-[14px]">
-            {r.top.map((t) => (
-              <li key={t.rank} className={`flex gap-2 rounded px-1.5 py-0.5 ${t.isSelf ? "bg-lime/20" : ""}`}>
-                <span className="w-[1.4em] shrink-0 text-right tabular-nums text-ink3">{t.rank}</span>
-                <span className="min-w-0 flex-1 truncate">
-                  <a href={t.url} target="_blank" rel="noopener noreferrer" className={`report-table-link ${t.isSelf ? "font-bold" : ""}`} title={t.title}>
-                    {t.domain}
-                  </a>
-                  <span className="ml-1.5 text-ink3">{t.title}</span>
-                </span>
-                {t.isPlatform && <span className="shrink-0 text-[12px] text-ink3">討論區／平台</span>}
+      <div className="mt-4 border-t border-line pt-4">
+        <SerpStrip r={r} />
+      </div>
+      {rest.length > 0 && (
+        <details className="mt-3">
+          <summary className="cursor-pointer text-[14px] font-medium text-ink2">還可以補的 {rest.length} 點</summary>
+          <ul className="mt-2 space-y-2 pl-1">
+            {rest.map((t) => (
+              <li key={t.what} className="text-[15px] leading-relaxed text-ink">
+                • {t.what}
+                {t.basis && <span className="block pl-3 text-[13px] text-ink3">為什麼：{t.basis}</span>}
               </li>
             ))}
-          </ol>
+          </ul>
         </details>
-      </div>
+      )}
     </div>
   );
 }
@@ -232,7 +264,7 @@ export function SeoKeywords({ jobId, initial, onDone }: { jobId: string | null; 
   if (results?.length)
     return (
       <div className="space-y-4">
-        <Summary rows={results} />
+        <Headline rows={results} />
         {results.map((r) => (
           <Result key={r.keyword} r={r} />
         ))}

@@ -247,6 +247,29 @@ ${pairs.map((x) => `【第 ${x.rank} 名】${x.p.url}\n${brief(x.p)}`).join('\n\
     } catch {
       // 比對失敗只少建議，排名照樣給
     }
+  } else if (selfPage) {
+    // 12-03 小積木：「真的都沒有推薦」——前面都是討論區、平台時原本不給建議。
+    // 改成看第一頁的標題（網友在問什麼、平台在賣什麼），講你這頁要補什麼才接得住這些人
+    const prompt = `關鍵字「${keyword}」在台灣 Google 搜尋，「${brandName}」${mine ? `排第 ${mine.rank} 名` : '不在第一頁'}。第一頁大多是討論區、社群或購物平台，沒有同業網站：
+${top.map((t) => `${t.rank}. ${t.domain}｜${t.title}`).join('\n')}
+
+【${brandName}】最接近這個關鍵字的頁 ${selfPage.url}
+${brief(selfPage)}
+
+從第一頁的標題看搜這個字的人想知道什麼，寫：
+- verdict：一句話，40 字內，講搜這個字的人在找什麼、你這頁缺什麼（例如「搜的人想看真實使用心得和比較，你這頁只有商品介紹」）。
+- todos：這頁具體要補什麼，最多 5 點。what 寫要加哪一段、寫什麼；basis 寫依據（例如「第 1、3 名的 Dcard 文都在問材質安不安全」）。要加的內容必須是這個網站做得到的；不要叫人去論壇發文。${opts.rule ? `\n- ${opts.rule}` : ''}
+- titleSuggestion：這頁建議的新標題，28 字內，要有關鍵字，不放品牌名。
+
+看的人是不懂網路行銷的老闆：不要用 SEO 術語，用台灣人平常講話的方式寫。只回傳 JSON：{"verdict":"…","todos":[{"what":"…","basis":"…"}],"titleSuggestion":"…"}`;
+    try {
+      const p = parseJson<{ verdict?: string; todos?: { what?: string; basis?: string }[]; titleSuggestion?: string }>(await askJson(prompt, apiKey, 900, GAP_MODEL));
+      verdict = (p?.verdict ?? '').trim();
+      todos = (p?.todos ?? []).filter((t) => t?.what?.trim()).slice(0, 5).map((t) => ({ what: t.what!.trim(), basis: (t.basis ?? '').trim() }));
+      titleSuggestion = (p?.titleSuggestion ?? '').trim();
+    } catch {
+      // 同上
+    }
   }
   return { keyword, selfRank: mine?.rank ?? null, top, selfPage, rivals, verdict, todos, titleSuggestion, checkedAt: new Date().toISOString() };
 }
