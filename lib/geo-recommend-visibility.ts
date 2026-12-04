@@ -1,4 +1,4 @@
-import { runVisibilityQueries, hostnameOf, isSameSite, guessBrandName, cleanBrandName, type VisibilityAnswer } from './geo-brand-visibility';
+import { runVisibilityQueries, hostnameOf, isSameSite, guessBrandName, cleanBrandName, siteStem, type VisibilityAnswer } from './geo-brand-visibility';
 import type { RealQuestionSource } from './geo-real-questions';
 import { SITE_URL } from '@/lib/site';
 import type { ContentMatch } from './geo-content-match';
@@ -247,7 +247,7 @@ export async function resolveBrandName(
   apiKey: string | undefined,
 ): Promise<string> {
   const guess = guessBrandName(vis.title, vis.orgName);
-  if (guess || !apiKey) return guess || hostnameOf(origin).split('.')[0];
+  if (guess || !apiKey) return guess || siteStem(origin);
   const prompt = `下面是一個網站首頁的資訊。這個網站是哪個品牌、公司或店家的？
 
 【網址】${origin}
@@ -265,9 +265,9 @@ ${vis.preview.slice(0, 800) || '（無）'}
   try {
     const parsed = parseJson<{ brand?: unknown }>(await askJson(prompt, apiKey, 100));
     const b = typeof parsed?.brand === 'string' ? parsed.brand.trim().slice(0, 30) : '';
-    return b || hostnameOf(origin).split('.')[0];
+    return b || siteStem(origin);
   } catch {
-    return hostnameOf(origin).split('.')[0];
+    return siteStem(origin);
   }
 }
 
@@ -568,7 +568,7 @@ export function brandTokens(brandName: string): string[] {
 // 但網域第一段也出現在品牌名裡，就確定是自家的名字，2 個字也算（12-04 同事測 m2 被拆成兩家）。
 // 比對時前後不能接英數字，免得 120m2、gm2 這種誤中。
 export function domainBrandKey(brandName: string, domain: string): string | null {
-  const stem = hostnameOf(domain.startsWith('http') ? domain : `https://${domain}`).replace(/^www\./, '').split('.')[0]?.toLowerCase() ?? '';
+  const stem = siteStem(domain);
   if (stem.length < 2 || !/^[a-z0-9-]+$/.test(stem)) return null;
   return cleanBrandName(brandName).toLowerCase().replace(/\s+/g, '').includes(stem) ? stem : null;
 }

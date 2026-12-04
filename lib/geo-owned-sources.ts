@@ -1,6 +1,6 @@
 import { parse } from 'node-html-parser';
 import { guardedFetch } from './geo-url-guard';
-import { hostnameOf, isSameSite } from './geo-brand-visibility';
+import { hostnameOf, isSameSite, siteStem } from './geo-brand-visibility';
 
 // ── 認出「品牌自己的來源」──────────────────────────────────
 // 2026-11-04 aiqkangber：ChatGPT 引用 Q kangber 自己寫的方格子文章（實測 GEO 工具、
@@ -32,7 +32,7 @@ function onPlatform(host: string): string | null {
 const key = (s: string) => s.toLowerCase().normalize('NFKC').replace(/[\s@_\-.·・'’]/g, '');
 
 export function brandKeys(brandNames: string[], domain: string): string[] {
-  const stem = hostnameOf(domain.startsWith('http') ? domain : `https://${domain}`).replace(/^www\./, '').split('.')[0] ?? '';
+  const stem = siteStem(domain);
   // 網域第一段也出現在品牌名裡（m2.com.tw ↔「m2 美度」）就確定是品牌，2 個字也留（12-04）
   const stemIsBrand = stem.length === 2 && brandNames.some((n) => key(n).includes(key(stem)));
   return [...new Set([...brandNames, stem].map(key).filter((k) => k.length >= 3 || (stemIsBrand && k === key(stem))))];
