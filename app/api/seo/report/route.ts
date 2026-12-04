@@ -6,8 +6,8 @@ import { buildSeoHtml } from '@/lib/seo-report-html';
 import { overallScore } from '@/lib/seo-report';
 import { hostnameOf } from '@/lib/geo-brand-visibility';
 
-// SEO 健檢報告（12-03，照 m2 那份 PDF 的格式）：SEO 健檢跑完自動產生（app/api/geo/route.ts runSeo），報告主人看得到。
-// 重新產生（每次約 US$0.1）只給公司帳號；一般帳號只能在還沒有報告時（舊報告）產生一次。
+// SEO 健檢報告（12-03，照 m2 那份 PDF 的格式）：12-04 起報告主人按按鈕才產生（不再健檢完自動跑）。
+// 重新產生（每次約 US$0.1）只給公司帳號；一般帳號每份健檢可產生一次。
 // GET 看進度／結果；GET ?format=html 下載整份報告；POST 開始跑（背景跑，前端輪詢）。
 export const maxDuration = 300;
 

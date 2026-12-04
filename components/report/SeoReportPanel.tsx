@@ -1,7 +1,7 @@
 "use client";
 
 // SEO 健檢報告（12-03 小積木：照 m2 那份 PDF 的格式；之後跟 GEO 一起出）。
-// 12-03 起 SEO 健檢跑完自動產生，所有人都看得到；SEO 總覽、深度健檢明細兩頁都用這份。
+// 12-04 起按「產生 SEO 報告」才跑（不再健檢完自動跑）；SEO 總覽、深度健檢明細兩頁都用這份。
 // 總覽：總分、7 類分數條、最需要先處理（紅框）、馬上就能改（綠框）、下載。明細：各類做得好／需要改善，每條附原文和建議做法。
 
 import { useEffect, useState } from "react";
@@ -92,7 +92,7 @@ function Pending({ s }: { s: SeoReportState }) {
       {s.err && <p className="mb-2 text-[15px] text-fail">{s.err}</p>}
       <p className="text-[15px] text-ink2">讀完整份網站地圖、抽查各類頁面、點開首頁選單每個連結、讀商品和文章內容、量手機速度，整理成各類分數、要先處理的問題和改善時程。約 3 分鐘。</p>
       <button type="button" onClick={() => void s.start()} className="btn-lime mt-4 px-5 py-2.5 text-[15px]">
-        產生 SEO 報告
+        產生 SEO 報告（預估 US$0.1）
       </button>
     </div>
   );

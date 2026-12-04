@@ -2,7 +2,6 @@ import { NextRequest, NextResponse } from 'next/server';
 import { assertPublicUrl, guardedFetch, UnsafeUrlError } from '@/lib/geo-url-guard';
 import { LIMITS, clientIp, hoursLeft, releaseAuditSlot, takeDaily, tryAcquireAuditSlot } from '@/lib/rate-limit';
 import { getSessionUser, isAdmin } from '@/lib/auth';
-import { autoSeoReport } from '@/lib/seo-report-runner';
 import { reserveAudit, releaseAudit, type AuditKind } from '@/lib/quota';
 import {
   checkAiCrawlerAccess,
@@ -22,7 +21,7 @@ import { extractSentiment, fetchReviewAnswers, selfShortName, sentimentInputs } 
 import { detectOwnedSources, markOwned } from '@/lib/geo-owned-sources';
 import { creditFailedSince } from '@/lib/openrouter-health';
 import { analyzeLlmsTxt } from '@/lib/geo-llms-txt';
-import { createAuditJob, getAuditJob, updateAuditJob, setAuditJobContext, type AuditJob, type EngineResult } from '@/lib/geo-audit-jobs';
+import { createAuditJob, updateAuditJob, setAuditJobContext, type AuditJob, type EngineResult } from '@/lib/geo-audit-jobs';
 import { readTextCapped, crawlSite } from '@/lib/geo-audit-crawler';
 import { aggregateAuditChecks } from '@/lib/geo-audit-aggregate';
 import { buildSchemaTypeCards } from '@/lib/geo-schema-check';
@@ -343,9 +342,7 @@ async function runSeo(jobId: string, origin: string, startedAt: number) {
     pageWords: crawl.pages.filter((p) => p.ok && !p.nonHtml).map((p) => p.mainTextLength),
     message: `完成，爬取 ${crawl.pages.length} 頁、產出 ${audit.length} 項檢測`,
   });
-  // 12-03：SEO 報告（7 類分數、附原文的問題、改善時程）接著在背景跑，約 3 分鐘、US$0.1
-  const done = getAuditJob(jobId);
-  if (done) autoSeoReport(done);
+  // 12-04：SEO 報告不再自動跑，報告頁按「產生 SEO 報告」才跑（約 3 分鐘、US$0.1）
 }
 
 // GEO 健檢：準備推薦候選題、品牌評價、品牌輪廓。2026-11-11 起推薦題不在這裡問：
