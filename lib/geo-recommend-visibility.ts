@@ -607,7 +607,15 @@ function aiSelfNames(rv: { brandName: string; names: RecommendedName[] }): { nam
 }
 
 // 舊報告存的 namedSelf 是當時的比對規則算的；讀出時用現在的規則再看一次正文有沒有點名（只會從沒有改成有）
-export function recheckNamedSelf<T extends { recommendVisibility?: RecommendVisibility | null; url?: string }>(data: T): T {
+// 12-02 以前的報告存的品牌名沒清過（妮娜：「Cona&#x27;s妮娜巧克力官方線上購物」），讀出時每個 brandName 欄位都過一次 cleanBrandName
+function cleanStoredBrandNames<T>(v: T): T {
+  if (Array.isArray(v)) return v.map(cleanStoredBrandNames) as T;
+  if (!v || typeof v !== 'object') return v;
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === 'brandName' && typeof x === 'string' ? cleanBrandName(x) : cleanStoredBrandNames(x)])) as T;
+}
+
+export function recheckNamedSelf<T extends { recommendVisibility?: RecommendVisibility | null; url?: string }>(raw: T): T {
+  const data = cleanStoredBrandNames(raw);
   const rv = data.recommendVisibility;
   if (!rv?.brandName || !data.url) return data;
   const domain = hostnameOf(data.url);
