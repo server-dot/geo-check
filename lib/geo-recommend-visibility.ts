@@ -486,7 +486,7 @@ export async function extractRecommendedNames(
       const lineNamesSelf = tokens.some((t) => lineWithName.toLowerCase().includes(t)) || hasDomainKey(lineWithName, domainKey);
       const isSelf =
         tokens.some((t) => key.includes(t) || (key.length >= 3 && t.includes(key))) ||
-        hasDomainKey(key, domainKey) ||
+        nameIsSelf(name, brandName, domain) ||
         isSameSite(hostnameOf(name.startsWith('http') ? name : `https://${name}`), domain) ||
         // 只有品牌才看引用標記：工具／平台（n8n、蝦皮）那一行引用你的頁，是 AI 拿你的文章當出處介紹那個工具，
         // 不是在推你（11-12 aiqkangber「n8n 自動化流程…台灣廠商範例[4]」，[4] 是你的服務頁，n8n 被當成你）
@@ -572,9 +572,27 @@ export function domainBrandKey(brandName: string, domain: string): string | null
   if (stem.length < 2 || !/^[a-z0-9-]+$/.test(stem)) return null;
   return cleanBrandName(brandName).toLowerCase().replace(/\s+/g, '').includes(stem) ? stem : null;
 }
+// 4 個字以上的網域名，AI 寫成中間有空白或符號也算（eatbliss ↔「EAT BLISS」、「Eat-Bliss」，12-04）；2～3 個字（m2）照字面比
+const SEP = '[\\s\\-_.·・]?';
 export function hasDomainKey(text: string, key: string | null): boolean {
   if (!key) return false;
-  return new RegExp(`(^|[^a-z0-9])${key.replace(/[-]/g, '\\-')}($|[^a-z0-9])`).test(text.toLowerCase());
+  const body = key.length >= 4 ? [...key.replace(/-/g, '')].join(SEP) : key.replace(/[-]/g, '\\-');
+  return new RegExp(`(^|[^a-z0-9])${body}($|[^a-z0-9])`).test(text.toLowerCase());
+}
+// 名字去掉空白和符號再比品牌字（「EAT BLISS」↔ EatBLISS）
+const compact = (s: string) => s.toLowerCase().replace(/[\s\-_.·・]/g, '');
+export function nameIsSelf(name: string, brandName: string, domain: string): boolean {
+  const key = compact(name);
+  return brandTokens(brandName).some((t) => key.includes(compact(t)) || (key.length >= 3 && compact(t).includes(key))) || hasDomainKey(name, domainBrandKey(brandName, domain));
+}
+
+// 自家被拆成好幾筆時併成一筆（次數最多的那個名字當代表），排名表才不會出現兩個「你」
+function mergeSelfNames(names: RecommendedName[]): RecommendedName[] {
+  const self = names.filter((n) => n.isSelf && n.kind !== 'channel');
+  if (self.length < 2) return names;
+  const answers = [...new Set(self.flatMap((n) => n.answers ?? []))].sort((a, b) => a - b);
+  const host: RecommendedName = { ...self.sort((a, b) => b.count - a.count)[0], answers, count: answers.length || self.reduce((t, n) => t + n.count, 0), engines: [...new Set(self.flatMap((n) => n.engines))] };
+  return [host, ...names.filter((n) => !self.includes(n))].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'zh-Hant'));
 }
 
 // AI 抽名字時說「這是你」的名字，跟你的品牌名對得上（一個包含另一個）才採用：
@@ -606,8 +624,11 @@ export function recheckNamedSelf<T extends { recommendVisibility?: RecommendVisi
       return { ...r, namedSelf: true, advice: adviceFor(r, true) };
     }),
   }));
+  // 品牌清單也重判：舊報告裡「EAT BLISS」被當別家的，讀出時改回是你
+  const marked = rv.names.map((n) => (n.isSelf || !nameIsSelf(n.name, rv.brandName, domain) ? n : (changed++, { ...n, isSelf: true })));
+  const names = changed ? mergeSelfNames(marked) : rv.names;
   if (!changed) return data;
-  return { ...data, recommendVisibility: { ...rv, questions, namedSelfCount: questions.reduce((n, q) => n + q.results.filter((r) => r.namedSelf).length, 0) } };
+  return { ...data, recommendVisibility: { ...rv, names, questions, namedSelfCount: questions.reduce((n, q) => n + q.results.filter((r) => r.namedSelf).length, 0) } };
 }
 
 export function mentionsSelf(
