@@ -451,6 +451,7 @@ export async function extractRecommendedNames(
   const entries: Entry[] = [];
   const byNorm = new Map<string, Entry>();
   const tokens = brandTokens(brandName);
+  const domainKey = domainBrandKey(brandName, domain);
   // 題目裡本來就在問的東西（n8n、Pinecone…）不是「被推薦的人」，模型再怎麼交代
   // 還是會抽出來，這裡用題目文字反過來擋掉；超過 24 字的多半是文章標題，也不要
   // （括號補充不算字數：「XX 工作室（某平台接案團隊）」先去掉括號，不然名字會被當成標題丟掉）。
@@ -482,9 +483,10 @@ export async function extractRecommendedNames(
       // 那一行已經點名你的時候，引用標記是給你的，不能算到同一行的別人頭上
       // （11-04 aiqkangber：「其中 Darrell TW、D2 Group、Q kangber 比較偏…[5][6][10]」，
       // Darrell TW 被當成你，推最多次的對手從名單上消失）
-      const lineNamesSelf = tokens.some((t) => lineWithName.toLowerCase().includes(t));
+      const lineNamesSelf = tokens.some((t) => lineWithName.toLowerCase().includes(t)) || hasDomainKey(lineWithName, domainKey);
       const isSelf =
         tokens.some((t) => key.includes(t) || (key.length >= 3 && t.includes(key))) ||
+        hasDomainKey(key, domainKey) ||
         isSameSite(hostnameOf(name.startsWith('http') ? name : `https://${name}`), domain) ||
         // 只有品牌才看引用標記：工具／平台（n8n、蝦皮）那一行引用你的頁，是 AI 拿你的文章當出處介紹那個工具，
         // 不是在推你（11-12 aiqkangber「n8n 自動化流程…台灣廠商範例[4]」，[4] 是你的服務頁，n8n 被當成你）
@@ -562,6 +564,19 @@ export function brandTokens(brandName: string): string[] {
   return [...out];
 }
 
+// 網域就是品牌：m2.com.tw 的品牌名是「m2 美度」，AI 常只寫「m2」。上面的切法丟掉了 2 個字的英文（怕 HH 誤中），
+// 但網域第一段也出現在品牌名裡，就確定是自家的名字，2 個字也算（12-04 同事測 m2 被拆成兩家）。
+// 比對時前後不能接英數字，免得 120m2、gm2 這種誤中。
+export function domainBrandKey(brandName: string, domain: string): string | null {
+  const stem = hostnameOf(domain.startsWith('http') ? domain : `https://${domain}`).replace(/^www\./, '').split('.')[0]?.toLowerCase() ?? '';
+  if (stem.length < 2 || !/^[a-z0-9-]+$/.test(stem)) return null;
+  return cleanBrandName(brandName).toLowerCase().replace(/\s+/g, '').includes(stem) ? stem : null;
+}
+export function hasDomainKey(text: string, key: string | null): boolean {
+  if (!key) return false;
+  return new RegExp(`(^|[^a-z0-9])${key.replace(/[-]/g, '\\-')}($|[^a-z0-9])`).test(text.toLowerCase());
+}
+
 // AI 抽名字時說「這是你」的名字，跟你的品牌名對得上（一個包含另一個）才採用：
 // 12-02 妮娜巧克力那份 AI 也把金莎、歐維氏說成是你，只看 AI 會多出假的「有推」
 function aiSelfNames(rv: { brandName: string; names: RecommendedName[] }): { name: string; answers: number[] }[] {
@@ -613,6 +628,7 @@ function citedSelfMark(answer: string, citations: { url: string; isSelf: boolean
 function namesSelfInText(answer: string, brandName: string, domain: string): boolean {
   const text = answer.toLowerCase();
   if (brandTokens(brandName).some((t) => text.includes(t))) return true;
+  if (hasDomainKey(text, domainBrandKey(brandName, domain))) return true;
   const root = domain.toLowerCase().replace(/^www\./, '');
   return root.length >= 4 && text.includes(root);
 }

@@ -33,7 +33,9 @@ const key = (s: string) => s.toLowerCase().normalize('NFKC').replace(/[\s@_\-.·
 
 export function brandKeys(brandNames: string[], domain: string): string[] {
   const stem = hostnameOf(domain.startsWith('http') ? domain : `https://${domain}`).replace(/^www\./, '').split('.')[0] ?? '';
-  return [...new Set([...brandNames, stem].map(key).filter((k) => k.length >= 3))];
+  // 網域第一段也出現在品牌名裡（m2.com.tw ↔「m2 美度」）就確定是品牌，2 個字也留（12-04）
+  const stemIsBrand = stem.length === 2 && brandNames.some((n) => key(n).includes(key(stem)));
+  return [...new Set([...brandNames, stem].map(key).filter((k) => k.length >= 3 || (stemIsBrand && k === key(stem))))];
 }
 
 function profilePrefix(u: URL): string {
