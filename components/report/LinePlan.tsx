@@ -1,7 +1,7 @@
 "use client";
 
 // ── 產品線作戰清單（只有公司帳號看得到）─────────────────────
-// 公司帳號健檢完自動跑；也能選產品線重跑 → 待辦清單＋下載報告（HTML）或 Excel。邏輯在 lib/line-plan.ts。
+// 要按「產生作戰清單」才跑（12-04 起不自動跑）；也能自己選產品線 → 待辦清單＋下載報告（HTML）或 Excel。邏輯在 lib/line-plan.ts。
 
 import { useEffect, useState } from "react";
 import { MAX_LINE_KEYWORDS, MAX_NAMED_RIVALS, estimateUsd, type LineCandidate, type LinePlan as BasePlan, pageName } from "@/lib/line-plan-types";
@@ -203,13 +203,13 @@ export function LinePlan({ jobId }: { jobId: string }) {
     }
     setBusy("");
   }
-  async function run() {
-    if (!lines) return;
+  async function run(auto = false) {
+    if (!auto && !lines) return;
     setErr("");
     setBusy("run");
-    const picks = lines.flatMap((l) => l.keywords.filter((k) => picked.has(id(l.name, k.keyword))).map((k) => ({ line: l.name, pages: l.pages, keyword: k.keyword, words: k.words })));
+    const picks = (lines ?? []).flatMap((l) => l.keywords.filter((k) => picked.has(id(l.name, k.keyword))).map((k) => ({ line: l.name, pages: l.pages, keyword: k.keyword, words: k.words })));
     try {
-      const r = await fetch("/api/geo/line-plan", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jobId, picks, rivals }) });
+      const r = await fetch("/api/geo/line-plan", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(auto ? { jobId, auto: true } : { jobId, picks, rivals }) });
       const d = (await r.json()) as { error?: string };
       if (!r.ok) {
         setErr(d.error ?? "沒跑起來");
@@ -230,6 +230,14 @@ export function LinePlan({ jobId }: { jobId: string }) {
       {busy === "run" && <p className="rounded-lg border border-line bg-card px-4 py-3 text-[16px] text-ink">{step || "開始…"}（約 5～10 分鐘，可以先看別頁）</p>}
 
       {busy !== "run" && busy !== "load" && !lines && !plan && (
+        <div className="space-y-3">
+          {/* 12-04 小積木：不再健檢完自動跑，要按才跑，按鈕寫預估花費 */}
+          <div className="flex flex-wrap items-center gap-3">
+            <button type="button" onClick={() => void run(true)} className="btn-lime px-5 py-2.5 text-[15px]">
+              產生作戰清單（預估 US${estimateUsd(MAX_LINE_KEYWORDS).toFixed(2)}）
+            </button>
+            <span className="text-[14px] text-ink3">自動挑 {MAX_LINE_KEYWORDS} 個字；要自己挑產品線用下面</span>
+          </div>
         <div className="flex flex-wrap items-center gap-3">
           <input
             value={focus}
@@ -242,6 +250,7 @@ export function LinePlan({ jobId }: { jobId: string }) {
           <button type="button" onClick={() => void loadLines()} disabled={busy === "lines"} className="btn-lime px-5 py-2.5 text-[15px]">
             {busy === "lines" ? "讀選單中…" : plan ? "重新選產品線" : "選產品線"}
           </button>
+        </div>
         </div>
       )}
 
@@ -293,11 +302,9 @@ export function LinePlan({ jobId }: { jobId: string }) {
           <div className="flex items-center gap-4">
             <button type="button" onClick={() => setLines(null)} className="report-table-link text-[15px]">重選</button>
             <button type="button" onClick={() => void run()} disabled={picked.size === 0} className="btn-lime px-5 py-2.5 text-[15px] disabled:opacity-50">
-              開始跑 {picked.size} 個字
+              開始跑 {picked.size} 個字（預估 US${estimateUsd(picked.size).toFixed(2)}）
             </button>
-            <span className="text-[14px] text-ink3">
-              最多 {MAX_LINE_KEYWORDS} 個，預估 US${estimateUsd(picked.size).toFixed(2)}
-            </span>
+            <span className="text-[14px] text-ink3">最多 {MAX_LINE_KEYWORDS} 個</span>
           </div>
         </div>
       )}

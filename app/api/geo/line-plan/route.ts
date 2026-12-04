@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { ACCESS_ERROR, loadAdminReport } from '@/lib/report-access';
 import { assertPublicUrl } from '@/lib/geo-url-guard';
 import { cleanPlan, suggestLines } from '@/lib/line-plan';
-import { getRun, isRunning, startLinePlan } from '@/lib/line-plan-runner';
+import { getRun, isRunning, startDefaultLinePlan, startLinePlan } from '@/lib/line-plan-runner';
 import { recheckNamedSelf } from '@/lib/geo-recommend-visibility';
 import { askedRows, planForum } from '@/lib/line-plan-view';
 import { buildDirections } from '@/lib/line-plan-directions';
@@ -11,8 +11,8 @@ import { MAX_LINE_KEYWORDS, MAX_NAMED_RIVALS, type LinePlan, type LinePlanInput 
 import { isSameSite, hostnameOf } from '@/lib/geo-brand-visibility';
 
 // 產品線作戰清單：公司帳號才能用。
-// 公司帳號跑完 GEO 健檢會自動產生一份（lib/line-plan-runner.ts autoLinePlan）；這裡是換產品線重跑。
-// GET ?mode=lines 推估產品線（便宜模型一次）；其他＝目前狀態。POST 開始跑（背景跑，前端輪詢）。
+// 12-04 起健檢跑完不自動跑（會花錢），要按按鈕：POST { auto: true } 照預設挑字跑，POST { picks, rivals } 跑自己選的字。
+// GET ?mode=lines 推估產品線（便宜模型一次）；其他＝目前狀態。POST 背景跑，前端輪詢。
 export const maxDuration = 300;
 
 // 畫面用不到 AI 回答全文，輪詢不帶；大方向要用全文，在這裡先算好
@@ -49,7 +49,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  let body: { jobId?: unknown; picks?: unknown; rivals?: unknown };
+  let body: { jobId?: unknown; picks?: unknown; rivals?: unknown; auto?: unknown };
   try {
     body = await req.json();
   } catch {
@@ -61,6 +61,10 @@ export async function POST(req: NextRequest) {
   if (isRunning(getRun(r.user.email, jobId))) return NextResponse.json({ error: '已經在跑了' }, { status: 409 });
   const apiKey = process.env.OPENROUTER_API_KEY;
   if (!apiKey || !process.env.BRIGHTDATA_API_KEY) return NextResponse.json({ error: '搜尋服務沒有設定' }, { status: 503 });
+  if (body.auto === true) {
+    startDefaultLinePlan(r.user.email, jobId, r.data, r.save, apiKey);
+    return NextResponse.json({ ok: true });
+  }
   const origin = new URL(r.data.url!).origin;
   const host = hostnameOf(origin);
   const str = (v: unknown, n: number) => (typeof v === 'string' ? v.trim().slice(0, n) : '');

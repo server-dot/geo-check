@@ -1,11 +1,10 @@
 import { runLinePlan, suggestLines } from './line-plan';
 import { selfShortName } from './geo-sentiment';
 import { hostnameOf } from './geo-brand-visibility';
-import { getAuditJob, updateAuditJob, type AuditJob } from './geo-audit-jobs';
-import { isAdmin } from './auth';
+import type { AuditJob } from './geo-audit-jobs';
 import { MAX_LINE_KEYWORDS, type LinePlan, type LinePlanInput } from './line-plan-types';
 
-// 作戰清單在背景跑；手動按「開始跑」和健檢完自動跑共用這一份狀態，前端輪詢 GET 看進度。
+// 作戰清單在背景跑；「直接產生」和「開始跑」共用這一份狀態，前端輪詢 GET 看進度。
 type RunState = { step: string; error?: string; plan?: LinePlan };
 const running = new Map<string, RunState>();
 export const runKey = (email: string, jobId: string) => `${email}|${jobId}`;
@@ -53,15 +52,14 @@ export function defaultPicks(lines: Awaited<ReturnType<typeof suggestLines>>): L
   return all.slice(0, MAX_LINE_KEYWORDS);
 }
 
-// 公司帳號的 GEO 健檢跑完就自動產生作戰清單（不用進分頁選產品線）
-export function autoLinePlan(jobId: string): void {
-  const job = getAuditJob(jobId);
-  const apiKey = process.env.OPENROUTER_API_KEY;
-  if (!job || job.kind !== 'geo' || job.status !== 'completed' || job.linePlan || !isAdmin(job.email)) return;
-  if (!apiKey || !process.env.BRIGHTDATA_API_KEY) return;
-  // 本機測試健檢不要每次多花 US$1.6；要在本機試自動跑就設 LINE_PLAN_AUTO=1
-  if (process.env.NODE_ENV !== 'production' && process.env.LINE_PLAN_AUTO !== '1') return;
-  if (isRunning(getRun(job.email, jobId))) return;
-  const first = suggestLines(new URL(job.url).origin, apiKey).then((lines) => ({ picks: defaultPicks(lines), rivals: [] }));
-  startLinePlan(job.email, jobId, job, async (patch) => updateAuditJob(jobId, patch), { picks: [], rivals: [] }, apiKey, first);
+// 「直接產生」：照預設挑字跑（12-04 起健檢跑完不再自動跑，要按按鈕，按鈕上寫預估花費）
+export function startDefaultLinePlan(
+  email: string,
+  jobId: string,
+  data: Partial<AuditJob>,
+  save: (patch: Partial<AuditJob>) => Promise<void>,
+  apiKey: string,
+): void {
+  const first = suggestLines(new URL(data.url!).origin, apiKey).then((lines) => ({ picks: defaultPicks(lines), rivals: [] }));
+  startLinePlan(email, jobId, data, save, { picks: [], rivals: [] }, apiKey, first);
 }
