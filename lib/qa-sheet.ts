@@ -8,7 +8,7 @@ import { readHtml } from './line-plan';
 import { pageName } from './line-plan-types';
 import { renderedHtml } from './rendered-html';
 import { kindOf } from './seo-report';
-import { DEFAULT_QA_OPTIONS, QA_PLATFORMS, splitWords, type QaCandidate, type QaFound, type QaInput, type QaOptions, type QaPage, type QaRequest, type QaRow, type QaSheet, type QaTopic } from './qa-sheet-types';
+import { DEFAULT_QA_OPTIONS, SELF_TOPIC, QA_PLATFORMS, splitWords, type QaCandidate, type QaFound, type QaInput, type QaOptions, type QaPage, type QaRequest, type QaRow, type QaSheet, type QaTopic } from './qa-sheet-types';
 
 // ── QA 清單（公司內部用）──────────────────────────────
 // 12-07 小積木：客戶給約 60 題想在 AI 搜尋被回答到的題目，我們產出每題的回答、推薦產品、建議放哪頁。
@@ -159,6 +159,7 @@ async function searchTopic(t: QaTopic, aboutBrand: boolean, brand: string, serpe
   if (!serperKey) return [];
   const queries = o.platforms.flatMap((p) => {
     const site = `site:${QA_PLATFORMS[p].domain}`;
+    if (t.self) return [`${brand} ${site}`, `${brand} 評價 ${site}`];
     return aboutBrand ? [`${brand} ${t.topic} ${site}`, `${brand} ${site}`] : [`${t.topic} ${site}`, `${t.topic} 推薦 ${site}`];
   });
   const posts = new Map<string, Hit>();
@@ -169,12 +170,15 @@ async function searchTopic(t: QaTopic, aboutBrand: boolean, brand: string, serpe
 // AI 從貼文清單裡挑跟主題有關、真的在發問的，改寫成問句（貼文來源可以是健檢已找到的，也可以是補搜的）
 async function choosePosts(list: Hit[], t: QaTopic, aboutBrand: boolean, count: number, catalog: Product[], brand: string, apiKey: string): Promise<Found[]> {
   if (!list.length || count <= 0) return [];
-  const want = aboutBrand
+  const want = t.self
+    ? `- 網友在問「${brand}」這個品牌本身：是哪裡的品牌、評價口碑好不好、哪裡買／有沒有假貨、價格值不值得、適合什麼人、成分安不安全、跟別牌比怎麼樣
+- 改寫時保留「${brand}」這個名字`
+    : aboutBrand
     ? `- 網友在問「${brand}」本身或它的商品（好不好用、有沒有效、值不值得買、怎麼選），而且跟「${t.topic}」有關
 - 改寫時保留「${brand}」這個名字`
     : `- 跟「${t.topic}」有關，而且 ${brand} 的商品答得上
 - 改寫時不能加品牌名`;
-  const prompt = `${brand} 想在 AI 搜尋上被推薦，客戶要「${t.topic}」相關的網友問題 ${count} 題，拿來寫常見問答。
+  const prompt = `${brand} 想在 AI 搜尋上被推薦，客戶要${t.self ? `直接問到「${brand}」這個品牌` : `「${t.topic}」相關`}的網友問題 ${count} 題，拿來寫常見問答。
 下面是論壇上的貼文（標題，有些附摘要），和 ${brand} 賣的商品。
 
 挑 ${count} 則（不夠就少挑，不要硬湊）：
@@ -326,6 +330,16 @@ export async function findQaCandidates(
   const candidates: QaCandidate[] = [];
   let searched = 0;
   for (const t of topics) {
+    if (t.self) {
+      // 品牌本身的問題：健檢的網友問題不含品牌名，直接搜
+      onStep(`到 ${o.platforms.join('／')} 找問 ${brand} 本身的問題…`);
+      searched++;
+      const list = await choosePosts(await searchTopic(t, true, brand, serperKey, o), t, true, extra(t.count), catalog, brand, apiKey);
+      const seen = new Set(candidates.map((c) => c.link));
+      list.filter((q) => !seen.has(q.link!)).forEach((q, i) => candidates.push({ ...q, link: q.link!, topic: SELF_TOPIC, site: siteOf(q.link!), aboutBrand: true, suggested: i < t.count, fromReport: false }));
+      if (list.length < t.count) notes.push(`問 ${brand} 本身的要 ${t.count} 題，只找到 ${list.length} 題`);
+      continue;
+    }
     onStep(`從健檢找到的網友問題挑「${t.topic}」…`);
     const nBrand = Math.min(t.brandCount ?? 0, t.count);
     const nGeneral = t.count - nBrand;

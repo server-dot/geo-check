@@ -5,7 +5,7 @@
 // 可下載 Excel（欄位照 Relove 範本）。客戶直接給的題目不用找，貼了直接寫。邏輯在 lib/qa-sheet.ts。
 
 import { useEffect, useRef, useState } from "react";
-import { DEFAULT_QA_OPTIONS, MAX_QA, estimateFindUsd, type QaCandidate, type QaFound, QA_MEDICAL, QA_PAGES, QA_PLATFORMS, QA_SINCE, estimateQaUsd, parseQaInput, type QaMedical, type QaOptions, type QaPage, type QaPlatform, type QaSince, type QaSheet as Sheet } from "@/lib/qa-sheet-types";
+import { DEFAULT_QA_OPTIONS, MAX_QA, SELF_TOPIC, estimateFindUsd, type QaCandidate, type QaFound, QA_MEDICAL, QA_PAGES, QA_PLATFORMS, QA_SINCE, estimateQaUsd, parseQaInput, type QaMedical, type QaOptions, type QaPage, type QaPlatform, type QaSince, type QaSheet as Sheet } from "@/lib/qa-sheet-types";
 import { cleanForumTitle } from "@/lib/line-plan-view";
 
 type State = { running: boolean; kind: "" | "find" | "write"; step: string; error: string; sheet: Sheet | null; found: QaFound | null; forum: { title: string; link: string }[] };
@@ -26,6 +26,8 @@ export function QaSheet({ jobId }: { jobId: string }) {
   const [topics, setTopics] = useState<{ topic: string; count: number; brandCount: number }[]>([{ topic: "", count: 5, brandCount: 0 }]);
   // 12-07 小積木：客戶可能想設定的全部先做（平台、時間、產品、用字、就醫提醒、競品、放哪頁），之後再減
   const [opt, setOpt] = useState<QaOptions>(DEFAULT_QA_OPTIONS);
+  // 12-07 小積木：問品牌本身的題目（是哪裡的品牌、評價、哪裡買…）要能選，不限主題
+  const [selfCount, setSelfCount] = useState(0);
   const toggle = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
   const [text, setText] = useState("");
   const [err, setErr] = useState("");
@@ -67,7 +69,10 @@ export function QaSheet({ jobId }: { jobId: string }) {
     };
   }, [jobId, tick]);
 
-  const filled = topics.filter((t) => t.topic.trim() && t.count > 0).map((t) => ({ topic: t.topic.trim(), count: t.count, brandCount: Math.min(t.brandCount, t.count) }));
+  const filled = [
+    ...topics.filter((t) => t.topic.trim() && t.count > 0).map((t) => ({ topic: t.topic.trim(), count: t.count, brandCount: Math.min(t.brandCount, t.count), self: false })),
+    ...(selfCount > 0 ? [{ topic: SELF_TOPIC, count: selfCount, brandCount: 0, self: true }] : []),
+  ];
   const pasted = parseQaInput(text).length;
   const count = filled.reduce((n, t) => n + t.count, 0) + pasted;
   const setRow = (i: number, patch: Partial<{ topic: string; count: number; brandCount: number }>) => setTopics((ts) => ts.map((t, k) => (k === i ? { ...t, ...patch } : t)));
@@ -172,6 +177,25 @@ export function QaSheet({ jobId }: { jobId: string }) {
             ＋ 加一個主題
           </button>
 
+          <div className="flex flex-wrap items-center gap-3 border-t border-line pt-3">
+            <label className="flex items-center gap-2 text-[15px] font-semibold text-ink">
+              <input type="checkbox" checked={selfCount > 0} onChange={(e) => setSelfCount(e.target.checked ? 5 : 0)} />
+              也要問品牌本身的題目
+            </label>
+            {selfCount > 0 && (
+              <input
+                type="number"
+                min={1}
+                max={MAX_QA}
+                value={selfCount}
+                aria-label="品牌本身的題數"
+                onChange={(e) => setSelfCount(Math.max(0, Math.min(MAX_QA, Math.floor(Number(e.target.value) || 0))))}
+                className="w-[80px] rounded-lg border border-line bg-paper px-3 py-2 text-[15px] text-ink"
+              />
+            )}
+            <span className="text-[14px] text-ink3">例如是哪裡的品牌、評價好不好、哪裡買、價格值不值得、適合誰</span>
+          </div>
+
           <details className="border-t border-line pt-3">
             <summary className="cursor-pointer text-[15px] font-semibold text-ink2">進階設定</summary>
             <dl className="mt-3 grid grid-cols-[120px_1fr] items-start gap-x-4 gap-y-3.5 text-[15px]">
@@ -237,7 +261,7 @@ export function QaSheet({ jobId }: { jobId: string }) {
           <div className="flex flex-wrap items-center gap-3">
             {filled.length > 0 ? (
               <button type="button" onClick={() => void find()} disabled={count > MAX_QA} className="btn-lime px-5 py-2.5 text-[15px] disabled:opacity-50">
-                ① 找題目（最多 US${estimateFindUsd(filled.length, opt.platforms.length, filled.filter((t) => t.brandCount > 0).length).toFixed(2)}）
+                ① 找題目（最多 US${estimateFindUsd(filled.length, opt.platforms.length, filled.filter((t) => t.brandCount > 0 && !t.self).length).toFixed(2)}）
               </button>
             ) : (
               <button type="button" onClick={() => void write([])} disabled={pasted === 0 || pasted > MAX_QA} className="btn-lime px-5 py-2.5 text-[15px] disabled:opacity-50">

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { ACCESS_ERROR, loadAdminReport } from '@/lib/report-access';
 import { getQaRun, isQaRunning, startQaFind, startQaSheet } from '@/lib/qa-sheet-runner';
-import { MAX_QA, cleanQaOptions, parseQaInput, type QaInput, type QaTopic } from '@/lib/qa-sheet-types';
+import { MAX_QA, SELF_TOPIC, cleanQaOptions, parseQaInput, type QaInput, type QaTopic } from '@/lib/qa-sheet-types';
 
 // QA 清單（12-07）：公司帳號才能用，按按鈕才跑（會花錢，按鈕上寫預估金額）。分兩步：
 //   POST { mode: 'find', topics: [{ topic, count, brandCount }], options } → 到論壇找候選題（便宜），存成 qaFound 給人勾
@@ -45,9 +45,13 @@ export async function POST(req: NextRequest) {
 
   if (body.mode === 'find') {
     const topics: QaTopic[] = [];
-    for (const t of (Array.isArray(body.topics) ? body.topics : []).slice(0, 20) as { topic?: unknown; count?: unknown; brandCount?: unknown }[]) {
-      const topic = str(t?.topic, 20);
+    for (const t of (Array.isArray(body.topics) ? body.topics : []).slice(0, 20) as { topic?: unknown; count?: unknown; brandCount?: unknown; self?: unknown }[]) {
       const count = Math.min(Math.floor(Number(t?.count)) || 0, MAX_QA);
+      if (t?.self === true) {
+        if (count > 0) topics.push({ topic: SELF_TOPIC, count, self: true });
+        continue;
+      }
+      const topic = str(t?.topic, 20);
       const brandCount = Math.max(0, Math.min(Math.floor(Number(t?.brandCount)) || 0, count));
       if (topic.length >= 2 && count > 0) topics.push({ topic, count, brandCount });
     }

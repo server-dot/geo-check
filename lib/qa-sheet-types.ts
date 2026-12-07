@@ -37,7 +37,9 @@ export interface QaTopic {
   topic: string;
   count: number;
   brandCount?: number; // 其中幾題要是直接問到品牌的（範本 20 題裡 5 題）
+  self?: boolean; // 「品牌本身」：問品牌是誰、評價、哪裡買、價格、適合誰，不限主題（12-07 小積木要能選）
 }
+export const SELF_TOPIC = '品牌本身';
 export interface QaRequest {
   topics: QaTopic[];
   questions: QaInput[];
