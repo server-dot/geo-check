@@ -43,9 +43,9 @@ export const PRIORITY_ORDER: SeoPriority[] = ['緊急', '高', '中', '低'];
 const scoreOf = (issues: SeoIssue[]) => Math.max(10, 100 - issues.reduce((s, i) => s + PENALTY[i.priority], 0));
 
 // ── 網址分類 ─────────────────────────────
-type Kind = 'home' | 'product' | 'category' | 'article' | 'video' | 'search' | 'page';
+export type Kind = 'home' | 'product' | 'category' | 'article' | 'video' | 'search' | 'page';
 const KIND_LABEL: Record<Kind, string> = { home: '首頁', product: '商品頁', category: '分類頁', article: '文章頁', video: '影片頁', search: '站內搜尋頁', page: '自訂頁' };
-function kindOf(u: string): Kind {
+export function kindOf(u: string): Kind {
   let x: URL;
   try {
     x = new URL(u);

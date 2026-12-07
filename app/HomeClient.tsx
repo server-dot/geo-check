@@ -40,6 +40,7 @@ interface MeResponse {
 
 import { CompetitorCompare } from "@/components/report/CompetitorCompare";
 import { LinePlan } from "@/components/report/LinePlan";
+import { QaSheet } from "@/components/report/QaSheet";
 import { SeoDetails, SeoOverview, useSeoReport } from "@/components/report/SeoReportPanel";
 import { ForumTags } from "@/components/report/ForumTags";
 import { SeoKeywords } from "@/components/report/SeoKeywords";
@@ -2116,6 +2117,7 @@ export default function HomeClient({
                 ...(engine.brandVisibility.length > 0 ? [{ id: "brand-check", label: "品牌輪廓" }] : []),
                 ...(candidates ? [{ id: "forum", label: "網友相關問題" }] : []),
                 ...(me?.admin && reportJobId ? [{ id: "line-plan", label: "作戰清單（內部）" }] : []),
+                ...(me?.admin && reportJobId ? [{ id: "qa-sheet", label: "QA 清單（內部）" }] : []),
                 { id: "health", label: "網站總體健檢" },
               ]}
               active={reportPage}
@@ -2360,6 +2362,14 @@ export default function HomeClient({
               <div className="mt-12">
                 <DashSection id="line-plan" title="作戰清單（內部）" desc="按「產生」才會跑（會花 AI 費用），挑產品線查 Google 和三家 AI，列出要做什麼。只有公司帳號看得到">
                   <LinePlan jobId={reportJobId} />
+                </DashSection>
+              </div>
+            )}
+
+            {reportKind === "geo" && me?.admin && reportJobId && (
+              <div className="mt-12">
+                <DashSection id="qa-sheet" title="QA 清單（內部）" desc="填客戶要的主題，先到論壇找網友問過的題目給你勾，再寫回答、推薦產品、建議放哪頁。每一步按了才跑（會花 AI 費用）。只有公司帳號看得到">
+                  <QaSheet jobId={reportJobId} />
                 </DashSection>
               </div>
             )}

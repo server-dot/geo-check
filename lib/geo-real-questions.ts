@@ -50,14 +50,14 @@ function mentions(text: string, keyword: string): boolean {
 
 // Serper 每秒最多 5 次，排隊每 250ms 放一個
 let serperNext = 0;
-export async function serper(q: string, key: string, page = 1) {
+export async function serper(q: string, key: string, page = 1, tbs = '') {
   const wait = Math.max(0, serperNext - Date.now());
   serperNext = Date.now() + wait + 250;
   await new Promise((r) => setTimeout(r, wait));
   const res = await paidFetch('https://google.serper.dev/search', {
     method: 'POST',
     headers: { 'X-API-KEY': key, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ q, gl: 'tw', hl: 'zh-tw', ...(page > 1 ? { page } : {}) }),
+    body: JSON.stringify({ q, gl: 'tw', hl: 'zh-tw', ...(page > 1 ? { page } : {}), ...(tbs ? { tbs } : {}) }),
     signal: AbortSignal.timeout(15000),
   });
   if (!res.ok) throw new Error(`Serper ${res.status}`);
