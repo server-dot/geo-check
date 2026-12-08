@@ -375,7 +375,8 @@ function buildNamePrompt(answers: { engine: string; question: string; answer: st
     .join('\n\n---\n\n');
   return `我們在幫「${brandName}」（${domain}）做檢測：拿推薦類問題去問 AI，看 AI 推了誰。下面是幾個 AI 搜尋引擎的回答。請從每個回答裡，抽出「被具體推薦或點名的對象」，並標出它是哪一種。
 ${about ? `\n${brandName} 的官網這樣介紹自己（用來判斷誰跟它是同一類）：\n${about}\n` : ''}
-兩種類型：
+三種類型：
+- "self"：就是 ${brandName}（${domain}）這個網站自己。中文名、英文名、日文名、簡稱、分店、它自己的商品系列都算（AI 常只寫簡稱或另一種語言的名字）。名字裡只是剛好有同樣的字（例如都有 Hair Salon）但是別家店，不算；它代理或販售的別家品牌，也不算。
 - "brand"：跟「${brandName}」賣同一類東西、提供同一類服務，客人會「選它而不選 ${brandName}」的對手。可能是品牌、商品的牌子、公司、工作室、診所、顧問、講師、課程、YouTube 頻道——但前提是它跟 ${brandName} 做的是同一件事。
 - "channel"：不是對手的其他對象。賣的東西型態不同也算 channel：${brandName} 是接案／客製服務、顧問、工作室時，賣現成軟體或系統的公司（ERP、客服系統、電商開店平台、SaaS）是客人可能另外買的工具，不是對手；反過來 ${brandName} 是賣現成軟體的，接案工作室也不是它的對手。例如：電商平台（蝦皮、momo、PChome）、連鎖通路或藥妝店（屈臣氏、康是美、寶雅）、百貨、評論或比價網站（@cosme、mybest）、媒體、論壇、社群平台、接案平台，以及被當成「可以去問」的醫師、專家、網紅（除非 ${brandName} 自己就是做這一行）。
 
@@ -389,7 +390,7 @@ ${about ? `\n${brandName} 的官網這樣介紹自己（用來判斷誰跟它是
 
 ${blocks}
 
-只回傳 JSON：{"answers":[{"index":0,"names":[{"name":"…","type":"brand"},{"name":"…","type":"channel"}]},{"index":1,"names":[]}]}`;
+只回傳 JSON：{"answers":[{"index":0,"names":[{"name":"…","type":"brand"},{"name":"…","type":"channel"},{"name":"…","type":"self"}]},{"index":1,"names":[]}]}`;
 }
 
 // 同一個對象常被不同回答寫成不同長度的名字（「AIJOB」vs「AIJOB 企業 AI 導入顧問」、
@@ -464,6 +465,8 @@ export async function extractRecommendedNames(
       const rawName = typeof n === 'string' ? n : typeof n?.name === 'string' ? n.name : null;
       if (rawName === null) continue;
       const kind: 'brand' | 'channel' = typeof n === 'object' && n?.type === 'channel' ? 'channel' : 'brand';
+      // AI 讀了官網介紹和回答，判斷這個名字就是你（朗貳 ↔ Round2 Hair Salon 這種字面對不上的也認得出來）
+      const aiSaysSelf = typeof n === 'object' && n?.type === 'self';
       let name = rawName.trim();
       if ([...name].length > MAX_NAME_CHARS) name = name.replace(/\s*[（(][^（()）]*[)）]\s*/g, ' ').trim();
       if (!name) continue;
@@ -483,6 +486,7 @@ export async function extractRecommendedNames(
       // Darrell TW 被當成你，推最多次的對手從名單上消失）
       const lineNamesSelf = namesSelfInText(lineWithName, brandName, domain);
       const isSelf =
+        aiSaysSelf ||
         nameIsSelf(name, brandName, domain) ||
         isSameSite(hostnameOf(name.startsWith('http') ? name : `https://${name}`), domain) ||
         // 只有品牌才看引用標記：工具／平台（n8n、蝦皮）那一行引用你的頁，是 AI 拿你的文章當出處介紹那個工具，
@@ -752,7 +756,7 @@ export async function runRecommendVisibility(
   try {
     // 告訴抽名字的模型這個站在賣什麼：11-12 aiqkangber（接案做自動化）問「電商訂單自動化推薦」，
     // 鼎新 A1、91APP、CYBERBIZ 這些賣現成系統的全被當成對手，競爭對手表看起來對手超強
-    const about = [input.title, input.description, input.services?.slice(0, 400)].filter(Boolean).join('\n').slice(0, 700);
+    const about = [input.title, input.description, input.preview?.slice(0, 300), input.services?.slice(0, 400)].filter(Boolean).join('\n').slice(0, 1000);
     names = await extractRecommendedNames(flat, input.brandName, domain, apiKey, about);
   } catch {
     names = []; // 抽名字失敗不影響前面的結果，畫面上還有引用網域可看
