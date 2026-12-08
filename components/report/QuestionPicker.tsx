@@ -19,6 +19,9 @@ export interface QuestionCandidates {
 }
 
 export const MAX_PICK = 3;
+// 公司帳號（12-08）：不限 3 題、自己寫可以一次貼多題（一行一題），最多 60 題，題目可以有品牌名；
+// 在背景跑（/api/geo/tracker），跑完同時產生 GEO 進度表
+export const MAX_PICK_ADMIN = 60;
 
 export function QuestionPicker<R>({
   jobId,
@@ -26,7 +29,9 @@ export function QuestionPicker<R>({
   initial,
   onDone,
   onCancel,
+  admin = false,
 }: {
+  admin?: boolean;
   jobId: string | null;
   candidates: QuestionCandidates | null;
   initial?: string[]; // 換題重問時：先勾上目前問過的題
@@ -38,32 +43,61 @@ export function QuestionPicker<R>({
   const keywords = candidates?.keywords ?? [];
   const known = new Set([...ai, ...keywords]);
   const [custom, setCustom] = useState<string[]>(() => (initial ?? []).filter((q) => !known.has(q)));
-  const [picked, setPicked] = useState<string[]>(() => (initial ?? []).slice(0, MAX_PICK));
+  const max = admin ? MAX_PICK_ADMIN : MAX_PICK;
+  const [picked, setPicked] = useState<string[]>(() => (initial ?? []).slice(0, max));
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
+  const [step, setStep] = useState("");
   const [err, setErr] = useState("");
   if (!jobId) return null;
 
-  const full = picked.length >= MAX_PICK;
+  const full = picked.length >= max;
   function toggle(q: string) {
-    setPicked((prev) => (prev.includes(q) ? prev.filter((p) => p !== q) : prev.length >= MAX_PICK ? prev : [...prev, q]));
+    setPicked((prev) => (prev.includes(q) ? prev.filter((p) => p !== q) : prev.length >= max ? prev : [...prev, q]));
   }
   function addCustom() {
-    const q = draft.trim();
-    if (q.length < 4 || q.length > 80) {
-      setErr("自己寫的題目要 4 到 80 個字");
+    const lines = (admin ? draft.split("\n") : [draft]).map((l) => l.trim().replace(/^\d+[.、)）]\s*/, "")).filter(Boolean);
+    const bad = lines.filter((q) => q.length < 4 || q.length > (admin ? 120 : 80));
+    if (!lines.length || bad.length) {
+      setErr(`自己寫的題目要 4 到 ${admin ? 120 : 80} 個字${bad.length ? `：「${bad[0]}」` : ""}`);
       return;
     }
     setErr("");
-    if (!known.has(q) && !custom.includes(q)) setCustom((prev) => [...prev, q]);
-    if (!picked.includes(q) && !full) setPicked((prev) => [...prev, q]);
+    const fresh = lines.filter((q, i) => lines.indexOf(q) === i);
+    setCustom((prev) => [...prev, ...fresh.filter((q) => !known.has(q) && !prev.includes(q))]);
+    setPicked((prev) => {
+      const next = [...prev];
+      for (const q of fresh) if (!next.includes(q) && next.length < max) next.push(q);
+      return next;
+    });
+    if (picked.length + fresh.length > max) setErr(`最多勾 ${max} 題，超過的沒勾`);
     setDraft("");
+  }
+  // 公司帳號：背景跑，每 4 秒看一次進度
+  async function submitAdmin() {
+    const res = await fetch("/api/geo/tracker", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jobId, questions: picked }) });
+    const d = await res.json();
+    if (!res.ok) throw new Error(d.error ?? "問 AI 失敗");
+    for (;;) {
+      await new Promise((r) => setTimeout(r, 4000));
+      const g = await fetch(`/api/geo/tracker?jobId=${encodeURIComponent(jobId!)}`).then((r) => r.json());
+      if (g.error) throw new Error(g.error);
+      setStep(g.step ?? "");
+      if (g.recommendVisibility && !g.running) {
+        onDone(g.recommendVisibility as R);
+        return;
+      }
+    }
   }
   async function submit() {
     if (picked.length === 0 || busy) return;
     setBusy(true);
     setErr("");
     try {
+      if (admin) {
+        await submitAdmin();
+        return;
+      }
       const res = await fetch("/api/geo/recommend", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -124,7 +158,7 @@ export function QuestionPicker<R>({
       )}
 
       <h3 className="mt-6 text-[16px] font-semibold text-ink">
-        AI 產生的 <span className="font-normal text-ink3">{ai.length > 0 ? `${ai.length} 題・${forum.length > 0 ? "參考上面網友的問題和你的首頁" : "讀你的首頁推估"}，勾最多 ${MAX_PICK} 題` : ""}</span>
+        AI 產生的 <span className="font-normal text-ink3">{ai.length > 0 ? `${ai.length} 題・${forum.length > 0 ? "參考上面網友的問題和你的首頁" : "讀你的首頁推估"}，勾最多 ${max} 題` : ""}</span>
       </h3>
       {ai.length > 0 ? <ul className="mt-2 space-y-0.5">{ai.map((q) => row(q))}</ul> : <p className="mt-1 text-[15px] text-ink3">這次沒有產生題目。</p>}
 
@@ -140,6 +174,16 @@ export function QuestionPicker<R>({
       <h3 className="mt-6 text-[16px] font-semibold text-ink">自己寫</h3>
       {custom.length > 0 && <ul className="mt-2 space-y-0.5">{custom.map((q) => row(q))}</ul>}
       <div className="mt-2 flex gap-2">
+        {admin ? (
+          <textarea
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            placeholder={`一行一題，可以一次貼最多 ${MAX_PICK_ADMIN} 題（問到品牌本身的題也可以，會拿來核對 AI 講的品牌資訊對不對）`}
+            rows={4}
+            className="min-w-0 flex-1 rounded-lg border border-line bg-paper px-3 py-2 text-[15px] text-ink"
+            disabled={busy}
+          />
+        ) : (
         <input
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
@@ -154,6 +198,7 @@ export function QuestionPicker<R>({
           maxLength={80}
           disabled={busy}
         />
+        )}
         <button type="button" onClick={addCustom} disabled={busy || !draft.trim()} className="rounded-lg border border-line px-4 py-2 text-[15px] font-semibold text-ink disabled:opacity-50">
           加入
         </button>
@@ -161,7 +206,7 @@ export function QuestionPicker<R>({
 
       <div className="mt-6 flex flex-wrap items-center gap-3 border-t border-line pt-4">
         <button type="button" onClick={submit} disabled={busy || picked.length === 0} className="rounded-lg bg-ink px-5 py-2.5 text-[15px] font-semibold text-paper disabled:opacity-50">
-          {busy ? "問 AI 中，約 1～2 分鐘…" : `問 AI（已勾 ${picked.length}/${MAX_PICK}）`}
+          {busy ? (admin ? step || "開始…" : "問 AI 中，約 1～2 分鐘…") : `問 AI（已勾 ${picked.length}/${max}）${admin ? `・約 US$${(picked.length * 0.08).toFixed(1)}` : ""}`}
         </button>
         {onCancel && (
           <button type="button" onClick={onCancel} disabled={busy} className="text-[15px] text-ink3">

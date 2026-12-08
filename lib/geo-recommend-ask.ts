@@ -23,10 +23,12 @@ export async function askPickedQuestions(args: {
   brandChecks: { engine: string; answer: string; citations: { url: string; title: string; isSelf: boolean }[]; wrongEntity?: string }[];
   insights: { sentiment: Sentiment | null; profile: BrandProfile | null } | null;
   apiKey: string;
+  onStep?: (s: string) => void;
 }): Promise<RecommendVisibility | null> {
-  const { input, origin, picked, pages, siteExternalLinks, brandChecks, insights, apiKey } = args;
-  const rec = await runRecommendVisibility(input, origin, picked).catch(() => null);
+  const { input, origin, picked, pages, siteExternalLinks, brandChecks, insights, apiKey, onStep } = args;
+  const rec = await runRecommendVisibility(input, origin, picked, onStep).catch(() => null);
   if (!rec) return null;
+  onStep?.('整理對手、評價、引用來源…');
 
   const selfName = selfShortName(rec.brandName);
   const reviewAnswers = insights?.sentiment?.reviewAnswers ?? [];

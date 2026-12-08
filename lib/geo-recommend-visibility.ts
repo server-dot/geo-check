@@ -35,6 +35,7 @@ export interface RecommendQuestionResult {
   // Google 這題的狀態：absent＝Google 真的沒給 AI 摘要（很多題本來就不出）、failed＝查詢失敗（逾時、額度）。
   // 原本兩種都只顯示「—」，看不出是沒有還是壞了（11-12 aiqkangber 第一題）。11-12 前的結果沒有這欄
   google?: 'present' | 'absent' | 'failed';
+  aboutBrand?: boolean; // 見 PickedQuestion
   results: RecommendAnswer[];
 }
 
@@ -46,6 +47,8 @@ export interface PickedQuestion {
   question: string;
   origin: QuestionOrigin;
   source?: RealQuestionSource;
+  // 題目裡就有品牌名（「Relove 凝露好用嗎」）：公司帳號做 GEO 進度表才收，用來看 AI 講的品牌資訊對不對
+  aboutBrand?: boolean;
 }
 
 // 健檢時先準備好的候選題：網友在論壇問過的（全部列出，只給人看、不能勾）＋ AI 參考網友問題與首頁產生的（給人勾）
@@ -131,6 +134,8 @@ export const SPREAD_SERVICES = `- 這個網站如果有好幾種服務或產品�
 const MODEL = 'openai/gpt-4.1-mini';
 // 一次最多勾幾題：每題要問 Perplexity、ChatGPT、Google 各一次，題目多了等太久也太貴
 export const MAX_PICKED_QUESTIONS = 3;
+// 公司帳號（GEO 進度表）一次最多問幾題：每題問三家，60 題約 US$3～5
+export const MAX_PICKED_QUESTIONS_ADMIN = 60;
 // AI 產生的候選題數量（使用者從中勾）
 const AI_CANDIDATE_COUNT = 10;
 const KEYWORD_COUNT = 5;
@@ -472,7 +477,8 @@ export async function extractRecommendedNames(
       if (!name) continue;
       const key = name.toLowerCase();
       if ([...name].length > MAX_NAME_CHARS) continue;
-      if (key.length >= 2 && questionText.includes(key)) continue;
+      // 題目裡有品牌名（問到品牌的題）時，你自己的名字還是要收
+      if (key.length >= 2 && questionText.includes(key) && !nameIsSelf(name, brandName, domain) && !(typeof n === 'object' && n?.type === 'self')) continue;
       const norm = normalizeForMerge(name);
       if (!norm) continue;
       // 名字對不上品牌名時（站名「任嚴選」、AI 推的是它賣的「HH」），看那一行的引用標記
@@ -715,6 +721,7 @@ export async function runRecommendVisibility(
   input: RecommendInput,
   origin: string,
   picked: PickedQuestion[],
+  onStep?: (s: string) => void,
 ): Promise<RecommendVisibility | null> {
   const apiKey = process.env.OPENROUTER_API_KEY;
   if (!apiKey || !input.brandName) return null;
@@ -727,7 +734,8 @@ export async function runRecommendVisibility(
   const domain = hostnameOf(origin);
   // 2026-11-12 拿掉「換個說法」：使用者已經自己勾了 3 題，每題再多問一個換句版本等於花兩倍錢，
   // 小積木覺得沒用。只問勾的原句。（paraphraseQuestions 先留著不刪，舊紀錄的 altQuestion 畫面照常顯示）
-  const ask = (q: string) => runVisibilityQueries(`${q} 請具體推薦幾個，並附上來源網址。`, origin, 1800);
+  // 問到品牌本身的題（「Relove 凝露好用嗎」）不要叫它推薦幾個，照原題問
+  const ask = (q: string) => runVisibilityQueries(byQuestion.get(q)?.aboutBrand ? `${q} 請附上來源網址。` : `${q} 請具體推薦幾個，並附上來源網址。`, origin, 1800);
   const askOne = async (question: string) => {
       // Google 用原題直接搜（一般人就是這樣打進 Google 的），不加「請附來源網址」那串
       const [answers, google] = await Promise.all([ask(question), fetchGoogleAio(question, origin)]);
@@ -741,11 +749,15 @@ export async function runRecommendVisibility(
       });
       const p = byQuestion.get(question);
       const googleState: 'present' | 'absent' | 'failed' = google?.status ?? 'failed';
-      return { question, ...(p?.source ? { source: p.source } : {}), origin: p?.origin ?? 'custom', google: googleState, results };
+      return { question, ...(p?.source ? { source: p.source } : {}), ...(p?.aboutBrand ? { aboutBrand: true } : {}), origin: p?.origin ?? 'custom', google: googleState, results };
   };
   // 一次最多同時問 3 題：作戰清單一次 8 題，全部一起送會撞代查服務的同時查詢上限
   const perQuestion: RecommendQuestionResult[] = [];
-  for (let i = 0; i < questions.length; i += 3) perQuestion.push(...(await Promise.all(questions.slice(i, i + 3).map(askOne))));
+  for (let i = 0; i < questions.length; i += 3) {
+    onStep?.(`問 AI ${Math.min(i + 3, questions.length)}/${questions.length} 題…`);
+    perQuestion.push(...(await Promise.all(questions.slice(i, i + 3).map(askOne))));
+  }
+  onStep?.('整理 AI 推薦了誰…');
   const questionsWithAnswers = perQuestion.filter((q) => q.results.length > 0);
   if (questionsWithAnswers.length === 0) return null;
 

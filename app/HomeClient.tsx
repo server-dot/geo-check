@@ -41,11 +41,12 @@ interface MeResponse {
 import { CompetitorCompare } from "@/components/report/CompetitorCompare";
 import { LinePlan } from "@/components/report/LinePlan";
 import { QaSheet } from "@/components/report/QaSheet";
+import { GeoTrackerView } from "@/components/report/GeoTrackerView";
 import { SeoDetails, SeoOverview, useSeoReport } from "@/components/report/SeoReportPanel";
 import { ForumTags } from "@/components/report/ForumTags";
 import { SeoKeywords } from "@/components/report/SeoKeywords";
 import { OverviewBoard } from "@/components/report/OverviewBoard";
-import { MAX_PICK, QuestionPicker, type QuestionCandidates } from "@/components/report/QuestionPicker";
+import { MAX_PICK, MAX_PICK_ADMIN, QuestionPicker, type QuestionCandidates } from "@/components/report/QuestionPicker";
 import { type BrandTable, BrandRankTable, buildBrandTable, buildCitedPages, ChannelList, CitationTable, CitedPagesSection, DashSection, OverviewKpis, QuestionTable, ReportNav, SentimentSection, ShareDonut, shortEngine } from "@/components/report/ReportOverview";
 
 // 首頁 hero 下面的三格數字帶，掛載時跑一次 1100ms 的 ease-out-cubic count-up
@@ -2118,6 +2119,7 @@ export default function HomeClient({
                 ...(candidates ? [{ id: "forum", label: "網友相關問題" }] : []),
                 ...(me?.admin && reportJobId ? [{ id: "line-plan", label: "作戰清單（內部）" }] : []),
                 ...(me?.admin && reportJobId ? [{ id: "qa-sheet", label: "QA 清單（內部）" }] : []),
+                ...(me?.admin && reportJobId ? [{ id: "geo-tracker", label: "GEO 進度表（內部）" }] : []),
                 { id: "health", label: "網站總體健檢" },
               ]}
               active={reportPage}
@@ -2267,6 +2269,7 @@ export default function HomeClient({
                   {repick && (
                     <div className="mb-5">
                       <QuestionPicker<RecommendVisibility>
+                        admin={!!me?.admin}
                         jobId={reportJobId}
                         candidates={candidates}
                         initial={recommend.questions.map((q) => q.question)}
@@ -2292,9 +2295,9 @@ export default function HomeClient({
                   <DashSection
                     id="questions"
                     title="推薦題表現"
-                    desc={`勾最多 ${MAX_PICK} 題問 Perplexity、ChatGPT、Google AI 摘要，看 AI 推薦誰。網友問過＝有人這樣問，不代表很多人問`}
+                    desc={`勾最多 ${me?.admin ? MAX_PICK_ADMIN : MAX_PICK} 題問 Perplexity、ChatGPT、Google AI 摘要，看 AI 推薦誰。網友問過＝有人這樣問，不代表很多人問`}
                   >
-                    <QuestionPicker<RecommendVisibility> jobId={reportJobId} candidates={candidates} onDone={(r) => setRecommendOverride(r)} />
+                    <QuestionPicker<RecommendVisibility> admin={!!me?.admin} jobId={reportJobId} candidates={candidates} onDone={(r) => setRecommendOverride(r)} />
                   </DashSection>
                 </div>
               )
@@ -2370,6 +2373,14 @@ export default function HomeClient({
               <div className="mt-12">
                 <DashSection id="qa-sheet" title="QA 清單（內部）" desc="填客戶要的主題，先到論壇找網友問過的題目給你勾，再寫回答、推薦產品、建議放哪頁。每一步按了才跑（會花 AI 費用）。只有公司帳號看得到">
                   <QaSheet jobId={reportJobId} />
+                </DashSection>
+              </div>
+            )}
+
+            {reportKind === "geo" && me?.admin && reportJobId && (
+              <div className="mt-12">
+                <DashSection id="geo-tracker" title="GEO 進度表（內部）" desc="三家 AI 各自的提及率、推薦率、官網引用率、對手出現率、引用來源、品牌資訊正確率，照 Relove GEO 進度表格式，可以下載 Excel。只有公司帳號看得到">
+                  <GeoTrackerView jobId={reportJobId} refreshKey={recommend?.askedAt} />
                 </DashSection>
               </div>
             )}
