@@ -71,7 +71,9 @@ function mainLang(urls: string[]): string[] {
 
 // 商品標題前後的促銷字（「(10%off)」「【限時85折】」）不是品名，拿掉
 const PROMO = /[(（【\[][^)）】\]]{0,20}(off|折|%|限時|優惠|特價|免運|組合價|下殺|新品|熱銷)[^)）】\]]{0,20}[)）】\]]/gi;
-const cleanName = (name: string) => name.replace(PROMO, ' ').replace(/\s+/g, ' ').trim() || name;
+// 【業界唯一劑型】這類方括號幾乎都是標語，整段拿掉
+const TAGLINE = /【[^】]{0,30}】/g;
+const cleanName = (name: string) => name.replace(TAGLINE, ' ').replace(PROMO, ' ').replace(/\s+/g, ' ').trim() || name;
 
 // 商品頁網址：網站地圖裡的商品頁；地圖沒有就從首頁連結找（91APP 選單靠網頁程式畫，要開瀏覽器）
 async function productUrls(origin: string): Promise<string[]> {
@@ -242,7 +244,7 @@ async function pickProducts(questions: string[], catalog: Product[], focus: Set<
     const batch = questions.slice(s, s + 10);
     const prompt = `${brand} 是一個網站，下面是它的商品清單，和一批網友的問題。每一題：
 - products：回答這題時最適合帶入的 ${brand} 商品編號，0～3 個，要真的能解決網友問的事；都不適合就給空陣列，不要硬湊${focus.size ? '\n- 標了（主推）的商品，答得上這題時優先帶；答不上就不要硬帶' : ''}
-- 網友問題有講到劑型或用法（凝露、油、慕斯、噴霧、男性用…），就挑那一種；同一個商品有好幾支類似的，挑最貼題的，不要每題都挑同一支
+- 網友問題有講到劑型或用法（凝露、油、慕斯、噴霧、男性用…），就挑那一種；同一個商品有好幾支類似的，挑最貼題的，不要每題都挑同一支；同一支商品在這批最多出現 2 題，其他題換別支也答得上的就換
 - category：這題屬於哪個產品類別，2～4 個字（例如「頭髮」「臉部」「私密處」），同類的題目用同一個詞
 
 【商品清單】
@@ -259,6 +261,18 @@ ${batch.map((q, k) => `(${k}) ${q}`).join('\n')}
       const ids = (Array.isArray(x.products) ? x.products : []).map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n < catalog.length);
       out[s + k] = { products: [...new Set(ids)].slice(0, 3), category: typeof x.category === 'string' ? x.category.trim().slice(0, 8) : '' };
     }
+  }
+  // 程式再擋一次：同一支最多帶進 max(2, 題數的 40%) 題，超過的從後面的題目拿掉（拿掉會變空就留著）
+  const cap = Math.max(2, Math.ceil(questions.length * 0.4));
+  const used = new Map<number, number>();
+  for (const o of out) {
+    o.products = o.products.filter((n, k, arr) => {
+      const c = used.get(n) ?? 0;
+      const others = arr.filter((m) => m !== n && (used.get(m) ?? 0) < cap).length;
+      if (c >= cap && others > 0) return false;
+      used.set(n, c + 1);
+      return true;
+    });
   }
   return out;
 }
