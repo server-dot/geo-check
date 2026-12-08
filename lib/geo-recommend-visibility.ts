@@ -547,6 +547,13 @@ function adviceFor(a: VisibilityAnswer, namedSelf: boolean): string {
 // 猜到的站名常常是一整串（「Relove私密及全身保養 官方網站」），AI 寫的只有「Relove」。
 // 除了整串，也拿開頭的英文字跟第一段（空白／｜前）去比。太短的（<3 字）不算，
 // 「HH」這種兩個字母會誤中一堆東西，那種靠下面的引用標記判。
+const englishPhrases = (full: string) => full.match(/[a-z][a-z0-9\-]{3,}(?:\s+[a-z0-9][a-z0-9\-]*)*/g) ?? [];
+// 舊規則拆出來的單字（hair、salon），只用來找出舊報告被誤判成你的地方
+function legacyWords(brandName: string): string[] {
+  const now = new Set(brandTokens(brandName));
+  return (cleanBrandName(brandName.trim()).toLowerCase().match(/[a-z][a-z0-9\-]{3,}/g) ?? []).filter((w) => !now.has(w));
+}
+
 export function brandTokens(brandName: string): string[] {
   const full = cleanBrandName(brandName.trim()).toLowerCase();
   const out = new Set<string>();
@@ -556,8 +563,9 @@ export function brandTokens(brandName: string): string[] {
   const head = full.split(/[\s|｜\-–—:：]/)[0]?.trim();
   // 中文兩個字就是完整品牌名（康寶、婦潔），英文兩個字母（HH）才會誤中一堆東西
   if (head && (head.length >= 3 || (head.length === 2 && /^[\u4e00-\u9fff]{2}$/.test(head)))) out.add(head);
-  // 「康寶 Knorr」後面的英文名也要比
-  for (const w of full.match(/[a-z][a-z0-9\-]{3,}/g) ?? []) out.add(w);
+  // 「康寶 Knorr」後面的英文名也要比。整段英文一起拿，不拆成單字：
+  // 12-08「Round2 Hair Salon」拆出 hair、salon，結果「Oppa Korea Hair Salon」和所有寫到 hair salon 的回答都被當成你
+  for (const w of englishPhrases(full)) out.add(w);
   // 英文黏著中文（「Cona's妮娜巧克力」）：AI 常只寫中文那段，也拿去比
   const glued = full.match(/^[a-z0-9][a-z0-9&.'’\-]*([\u4e00-\u9fff]{3,6})$/)?.[1];
   if (glued) out.add(glued);
@@ -633,7 +641,24 @@ export function recheckNamedSelf<T extends { recommendVisibility?: RecommendVisi
     }),
   }));
   // 品牌清單也重判：舊報告裡「EAT BLISS」被當別家的，讀出時改回是你
-  const marked = rv.names.map((n) => (n.isSelf || !nameIsSelf(n.name, rv.brandName, domain) ? n : (changed++, { ...n, isSelf: true })));
+  // 反過來：舊規則靠 hair、salon 這種單字判成你的（12-08 朗貳的 Oppa Korea Hair Salon），改回別家
+  const legacy = legacyWords(rv.brandName);
+  const wrongSelf = (n: RecommendedName) =>
+    n.isSelf && legacy.some((w) => n.name.toLowerCase().includes(w)) && !nameIsSelf(n.name, rv.brandName, domain) && !isSameSite(hostnameOf(n.name.startsWith('http') ? n.name : `https://${n.name}`), domain);
+  const marked = rv.names.map((n) =>
+    wrongSelf(n) ? (changed++, { ...n, isSelf: false }) : n.isSelf || !nameIsSelf(n.name, rv.brandName, domain) ? n : (changed++, { ...n, isSelf: true }),
+  );
+  const selfAnswers = new Set(marked.filter((n) => n.isSelf).flatMap((n) => n.answers ?? []));
+  idx = 0;
+  for (const q of questions) {
+    q.results = q.results.map((r) => {
+      const i = idx++;
+      const text = r.answer.toLowerCase();
+      if (!r.namedSelf || !legacy.some((w) => text.includes(w)) || namesSelfInText(r.answer, rv.brandName, domain) || selfAnswers.has(i)) return r;
+      changed++;
+      return { ...r, namedSelf: false, advice: adviceFor(r, false) };
+    });
+  }
   const names = changed ? mergeSelfNames(marked) : rv.names;
   if (!changed) return data;
   return { ...data, recommendVisibility: { ...rv, names, questions, namedSelfCount: questions.reduce((n, q) => n + q.results.filter((r) => r.namedSelf).length, 0) } };
