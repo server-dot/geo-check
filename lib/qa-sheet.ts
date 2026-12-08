@@ -1,7 +1,7 @@
 import { parse } from 'node-html-parser';
 import { fetchSitemapUrls, fetchWithTimeout, readTextCapped } from './geo-audit-crawler';
 import { guardedFetch } from './geo-url-guard';
-import { askJson, nameIsSelf, parseJson } from './geo-recommend-visibility';
+import { askJson, namesSelfInText, parseJson } from './geo-recommend-visibility';
 import { hostnameOf } from './geo-brand-visibility';
 import { serper } from './geo-real-questions';
 import { readHtml } from './line-plan';
@@ -466,7 +466,7 @@ export async function runQaSheet(
   const banned = splitWords(o.bannedWords);
   let done = 0;
   const rows = await pool(inputs, 4, async (q, i): Promise<QaRow> => {
-    const type: QaRow['type'] = nameIsSelf(q.question, brandFull, host) ? '問到品牌' : '一般問題';
+    const type: QaRow['type'] = namesSelfInText(q.question, brandFull, host) ? '問到品牌' : '一般問題';
     const candidates = picks[i].products.map((n) => catalog[n]);
     const thread = threads[i];
     const d = await writeAnswer(q.question, type, thread, candidates, brand, apiKey, o);

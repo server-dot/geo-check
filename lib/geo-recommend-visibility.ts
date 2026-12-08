@@ -450,8 +450,6 @@ export async function extractRecommendedNames(
   type Entry = { name: string; norm: string; answers: Set<number>; engines: Set<string>; isSelf: boolean; kind: 'brand' | 'channel' };
   const entries: Entry[] = [];
   const byNorm = new Map<string, Entry>();
-  const tokens = brandTokens(brandName);
-  const domainKey = domainBrandKey(brandName, domain);
   // 題目裡本來就在問的東西（n8n、Pinecone…）不是「被推薦的人」，模型再怎麼交代
   // 還是會抽出來，這裡用題目文字反過來擋掉；超過 24 字的多半是文章標題，也不要
   // （括號補充不算字數：「XX 工作室（某平台接案團隊）」先去掉括號，不然名字會被當成標題丟掉）。
@@ -483,9 +481,8 @@ export async function extractRecommendedNames(
       // 那一行已經點名你的時候，引用標記是給你的，不能算到同一行的別人頭上
       // （11-04 aiqkangber：「其中 Darrell TW、D2 Group、Q kangber 比較偏…[5][6][10]」，
       // Darrell TW 被當成你，推最多次的對手從名單上消失）
-      const lineNamesSelf = tokens.some((t) => lineWithName.toLowerCase().includes(t)) || hasDomainKey(lineWithName, domainKey);
+      const lineNamesSelf = namesSelfInText(lineWithName, brandName, domain);
       const isSelf =
-        tokens.some((t) => key.includes(t) || (key.length >= 3 && t.includes(key))) ||
         nameIsSelf(name, brandName, domain) ||
         isSameSite(hostnameOf(name.startsWith('http') ? name : `https://${name}`), domain) ||
         // 只有品牌才看引用標記：工具／平台（n8n、蝦皮）那一行引用你的頁，是 AI 拿你的文章當出處介紹那個工具，
@@ -551,7 +548,7 @@ const englishPhrases = (full: string) => full.match(/[a-z][a-z0-9\-]{3,}(?:\s+[a
 // 舊規則拆出來的單字（hair、salon），只用來找出舊報告被誤判成你的地方
 function legacyWords(brandName: string): string[] {
   const now = new Set(brandTokens(brandName));
-  return (cleanBrandName(brandName.trim()).toLowerCase().match(/[a-z][a-z0-9\-]{3,}/g) ?? []).filter((w) => !now.has(w));
+  return cleanBrandName(brandName.trim()).toLowerCase().split(' ').filter((w) => w.length >= 4 && !now.has(w));
 }
 
 export function brandTokens(brandName: string): string[] {
@@ -589,9 +586,19 @@ export function hasDomainKey(text: string, key: string | null): boolean {
 }
 // 名字去掉空白和符號再比品牌字（「EAT BLISS」↔ EatBLISS）
 const compact = (s: string) => s.toLowerCase().replace(/[\s\-_.·・]/g, '');
+// 這個名字是不是你：只拿「整個品牌名」和「網址名」比，不把品牌名拆成單字
+// （12-08 Round2 Hair Salon 被拆出 hair、salon，Oppa Korea Hair Salon 就被當成你）。
+// - 名字裡有完整品牌名或網址名：「朗貳 Round2 Hair Salon」、「EAT BLISS 益生菌」
+// - 名字是品牌名或網址名的開頭：AI 只寫「Round2」「Relove」「m2」
+// - 名字是品牌名的一段（3 字以上）：「Cona's妮娜巧克力」AI 只寫「妮娜巧克力」
 export function nameIsSelf(name: string, brandName: string, domain: string): boolean {
-  const key = compact(name);
-  return brandTokens(brandName).some((t) => key.includes(compact(t)) || (key.length >= 3 && compact(t).includes(key))) || hasDomainKey(name, domainBrandKey(brandName, domain));
+  const n = compact(name);
+  const b = compact(cleanBrandName(brandName));
+  const stem = siteStem(domain);
+  if (n.length < 2) return false;
+  if ((b.length >= 2 && n.includes(b)) || (stem.length >= 3 && n.includes(stem)) || n === stem) return true;
+  if (b.startsWith(n) || stem.startsWith(n)) return n.length >= 3 || /[^\x00-\x7f]/.test(n) || n === stem;
+  return [...n].length >= 3 && b.includes(n) && /[^\x00-\x7f]/.test(n);
 }
 
 // 自家被拆成好幾筆時併成一筆（次數最多的那個名字當代表），排名表才不會出現兩個「你」
@@ -606,12 +613,9 @@ function mergeSelfNames(names: RecommendedName[]): RecommendedName[] {
 // AI 抽名字時說「這是你」的名字，跟你的品牌名對得上（一個包含另一個）才採用：
 // 12-02 妮娜巧克力那份 AI 也把金莎、歐維氏說成是你，只看 AI 會多出假的「有推」
 function aiSelfNames(rv: { brandName: string; names: RecommendedName[] }): { name: string; answers: number[] }[] {
-  const full = cleanBrandName(rv.brandName).toLowerCase();
-  const keys = brandTokens(rv.brandName);
   return rv.names
-    .filter((n) => n.isSelf)
-    .map((n) => ({ name: n.name.trim().toLowerCase(), answers: n.answers ?? [] }))
-    .filter((n) => n.name.length >= 2 && (full.includes(n.name) || keys.some((k) => n.name.includes(k))));
+    .filter((n) => n.isSelf && n.name.trim().length >= 2)
+    .map((n) => ({ name: n.name.trim().toLowerCase(), answers: n.answers ?? [] }));
 }
 
 // 舊報告存的 namedSelf 是當時的比對規則算的；讀出時用現在的規則再看一次正文有沒有點名（只會從沒有改成有）
@@ -679,12 +683,14 @@ function citedSelfMark(answer: string, citations: { url: string; isSelf: boolean
   return citations.some((c, i) => c.isSelf && new RegExp(`\\[${i + 1}\\]`).test(answer));
 }
 
-function namesSelfInText(answer: string, brandName: string, domain: string): boolean {
-  const text = answer.toLowerCase();
-  if (brandTokens(brandName).some((t) => text.includes(t))) return true;
-  if (hasDomainKey(text, domainBrandKey(brandName, domain))) return true;
+// 一段文字有沒有寫到你：完整品牌名、網址名（4 字以上，太短的像 m2 會誤中 120m2）、網域。
+// AI 只寫簡稱（Round2）的，靠抽名字那步認出來再補（selfAnswers）
+export function namesSelfInText(answer: string, brandName: string, domain: string): boolean {
+  const text = compact(answer);
+  const b = compact(cleanBrandName(brandName));
+  const stem = siteStem(domain);
   const root = domain.toLowerCase().replace(/^www\./, '');
-  return root.length >= 4 && text.includes(root);
+  return (b.length >= 2 && text.includes(b)) || (stem.length >= 4 && text.includes(stem)) || (root.length >= 4 && answer.toLowerCase().includes(root));
 }
 
 // 使用者自己改的題目：長度跟品牌名的規則跟 AI 生的題目一樣。含品牌名就變成「AI 認不認得你」，不是「推不推你」。
@@ -763,7 +769,7 @@ export async function runRecommendVisibility(
           r.namedSelf = false;
           r.advice = adviceFor(r, false);
         }
-        else if (!r.namedSelf && ai.some((n) => n.answers.includes(idx) && r.answer.toLowerCase().includes(n.name))) {
+        else if (!r.namedSelf && (selfAnswers.has(idx) || ai.some((n) => n.answers.includes(idx) && r.answer.toLowerCase().includes(n.name)))) {
           r.namedSelf = true;
           r.advice = adviceFor(r, true);
         }
