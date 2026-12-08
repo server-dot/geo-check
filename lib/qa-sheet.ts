@@ -50,11 +50,34 @@ async function ownHtml(url: string): Promise<string | null> {
   }
 }
 
+// 12-08 Relove 網站地圖有英文版（/en/products/…），回答帶出英文品名和英文頁。
+// 網址第一層是語系代碼（en、ja、zh-cn…）的是外語版，拿掉；台灣繁中（zh-tw、zh-hant、tw）留著。拿掉後剩不到 5 頁就不拿（可能整站都掛語系）。
+const LANG_SEG = /^[a-z]{2}([-_][a-z]{2,4})?$/i;
+const TW_SEG = /^(zh[-_](tw|hant(-tw)?)|tw)$/i;
+function mainLang(urls: string[]): string[] {
+  const seg = (u: string) => {
+    try {
+      return decodeURIComponent(new URL(u).pathname).split('/').filter(Boolean)[0] ?? '';
+    } catch {
+      return '';
+    }
+  };
+  const kept = urls.filter((u) => {
+    const s = seg(u);
+    return !LANG_SEG.test(s) || TW_SEG.test(s);
+  });
+  return kept.length >= 5 ? kept : urls;
+}
+
+// 商品標題前後的促銷字（「(10%off)」「【限時85折】」）不是品名，拿掉
+const PROMO = /[(（【\[][^)）】\]]{0,20}(off|折|%|限時|優惠|特價|免運|組合價|下殺|新品|熱銷)[^)）】\]]{0,20}[)）】\]]/gi;
+const cleanName = (name: string) => name.replace(PROMO, ' ').replace(/\s+/g, ' ').trim() || name;
+
 // 商品頁網址：網站地圖裡的商品頁；地圖沒有就從首頁連結找（91APP 選單靠網頁程式畫，要開瀏覽器）
 async function productUrls(origin: string): Promise<string[]> {
   const key = (u: string) => u.replace(/^http:/, 'https:').replace(/[?#].*$/, '').replace(/\/+$/, '').toLowerCase();
   const pick = (urls: string[]) => [...new Map(urls.filter((u) => kindOf(u) === 'product').map((u) => [key(u), u.split('#')[0]])).values()];
-  const fromMap = pick(await fetchSitemapUrls(origin, 3000).catch(() => []));
+  const fromMap = mainLang(pick(await fetchSitemapUrls(origin, 3000).catch(() => [])));
   if (fromMap.length >= 5) return fromMap.slice(0, MAX_PRODUCTS);
   const hrefs = (html: string | null) =>
     html
@@ -67,8 +90,8 @@ async function productUrls(origin: string): Promise<string[]> {
           }
         })
       : [];
-  let found = pick([...fromMap, ...hrefs(await ownHtml(`${origin}/`))]);
-  if (found.length < 5) found = pick([...found, ...hrefs(await renderedHtml(`${origin}/`))]);
+  let found = mainLang(pick([...fromMap, ...hrefs(await ownHtml(`${origin}/`))]));
+  if (found.length < 5) found = mainLang(pick([...found, ...hrefs(await renderedHtml(`${origin}/`))]));
   return found.slice(0, MAX_PRODUCTS);
 }
 
@@ -78,7 +101,7 @@ export async function readCatalog(origin: string): Promise<Product[]> {
     const html = await ownHtml(url);
     if (!html) return null;
     const p = readHtml(html, url);
-    const name = (p.h1 || pageName(p)).trim();
+    const name = cleanName((p.h1 || pageName(p)).trim());
     if (!name || /商品頁已關閉|商品已下架|已關閉或不存在|找不到(此|這個|該)?(頁面|商品)|頁面不存在/.test(p.text.slice(0, 600))) return null;
     return { url, name: name.slice(0, 60), text: `${p.description} ${p.text}`.replace(/\s+/g, ' ').slice(0, 1500) };
   });
@@ -130,11 +153,15 @@ export async function readThread(link: string): Promise<string> {
   }
 }
 
+// 搜尋服務出錯（額度用完、金鑰失效）時記一筆，最後寫進備註，不然只會看到「找到 0 題」
+let searchErrors = 0;
 async function search(q: string, serperKey: string, o: QaOptions): Promise<Hit[]> {
   try {
     const data = (await serper(q, serperKey, 1, tbsOf(o.since))) as { organic?: Hit[] };
     return (data.organic ?? []).filter((h) => isPost(h.link, o)).map((h) => ({ title: h.title.replace(FORUM_TAIL, '').trim(), link: h.link.split('?')[0], snippet: (h.snippet ?? '').slice(0, 160) }));
-  } catch {
+  } catch (e) {
+    searchErrors++;
+    console.error('qa-sheet search', q, e);
     return [];
   }
 }
@@ -215,6 +242,7 @@ async function pickProducts(questions: string[], catalog: Product[], focus: Set<
     const batch = questions.slice(s, s + 10);
     const prompt = `${brand} 是一個網站，下面是它的商品清單，和一批網友的問題。每一題：
 - products：回答這題時最適合帶入的 ${brand} 商品編號，0～3 個，要真的能解決網友問的事；都不適合就給空陣列，不要硬湊${focus.size ? '\n- 標了（主推）的商品，答得上這題時優先帶；答不上就不要硬帶' : ''}
+- 網友問題有講到劑型或用法（凝露、油、慕斯、噴霧、男性用…），就挑那一種；同一個商品有好幾支類似的，挑最貼題的，不要每題都挑同一支
 - category：這題屬於哪個產品類別，2～4 個字（例如「頭髮」「臉部」「私密處」），同類的題目用同一個詞
 
 【商品清單】
@@ -260,7 +288,10 @@ const PAGE_HINT: Record<QaPage, string> = {
 async function writeAnswer(question: string, type: QaRow['type'], thread: Thread | null, candidates: Product[], brand: string, apiKey: string, o: QaOptions): Promise<Drafted | null> {
   const banned = splitWords(o.bannedWords);
   const rules = [
-    '先回答網友的問題本身（一般建議、網友說法），再帶入 1～3 個商品，寫出商品全名和一兩個具體特點（成分、用法、規格）。整段 80～160 字，口語、像懂行的朋友在回，不要條列、不要標題。',
+    '前半段先回答網友的問題本身：問「怎麼選」就給 2～3 個具體的挑法，問「有沒有用」就直接說能做到什麼、做不到什麼，問推薦就先講要看哪些條件；有網友說法就放進來。這段不能只是一句空泛的「選溫和的」。',
+    '後半段才帶入 1～3 個商品：寫商品中文全名，加一個跟這題有關的特點（成分、用法、規格）就好，不要把商品介紹整段搬過來（「90% 天然有機原料」這種行銷句不要寫）。',
+    '整段 80～160 字，口語、像懂行的朋友在回，不要條列、不要標題。',
+    '網友原串講的是某種商品（例如凝露），推薦的商品又是另一種，就不要寫成網友在稱讚這個商品。',
     '網友說法只能用【網友原串】裡真的有的內容，可以寫「PTT 網友」「Dcard 有網友」；原串跟這題講的不是同一件事、或沒有原串，就不要提網友，threadUsed 給 false。',
     '商品的成分、功效、規格只能用上面商品資料寫到的，不能自己補；資料沒寫的效果不要寫。不要寫「最好」「第一」「保證」「根治」這類字。',
     ...(o.legal ? ['這是要放在官網的文字，照台灣食品、化妝品法規：不能宣稱療效或醫療效果（例如「治療」「治好」「消炎」「殺菌」「改善過敏」「生髮」「預防疾病」），改用「清潔」「保濕」「調理」「舒緩不適感」這類說法。網友原話裡有療效字眼也要改寫，不能照抄。'] : []),
@@ -287,7 +318,7 @@ ${candidates.length ? candidates.map((p, i) => `[${i}] ${p.name}\n${p.text}`).jo
 規則：
 ${rules.map((r, i) => `${i + 1}. ${r}`).join('\n')}
 
-只回傳 JSON：{"answer":"…","used":[0],"threadUsed":true,"pages":["${o.pages[0]}"]}`;
+只回傳 JSON：{"answer":"…","used":[0],"threadUsed":true,"pages":["（從上面的頁挑）"]}`;
   const r = parseJson<{ answer?: unknown; used?: unknown; threadUsed?: unknown; pages?: unknown }>(await askJson(prompt, apiKey, 900, MODEL).catch(() => ''));
   if (!r || typeof r.answer !== 'string' || r.answer.trim().length < 20) return null;
   const pages = (Array.isArray(r.pages) ? r.pages : []).filter((p): p is QaPage => (o.pages as string[]).includes(String(p)));
@@ -326,7 +357,9 @@ export async function findQaCandidates(
   const catalog = await catalogFor(origin, o, notes);
   const extra = (n: number) => (n <= 0 ? 0 : Math.min(30, Math.max(n * 2, n + 4)));
   // 健檢找到的貼文：只留選的平台（健檢沒有發文日期，時間篩選只管補搜的）
-  const known: Hit[] = existing.filter((f) => (o.platforms as string[]).includes(f.site)).map((f) => ({ title: f.title.replace(FORUM_TAIL, '').trim(), link: f.link }));
+  // 12-08：健檢存的網友問題有些連結是 google.com/goto 轉址，不是原串，出處欄會壞掉 → 只留真的論壇貼文網址
+  searchErrors = 0;
+  const known: Hit[] = existing.filter((f) => (o.platforms as string[]).includes(f.site) && isPost(f.link, o)).map((f) => ({ title: f.title.replace(FORUM_TAIL, '').trim(), link: f.link }));
   const candidates: QaCandidate[] = [];
   let searched = 0;
   for (const t of topics) {
@@ -371,6 +404,7 @@ export async function findQaCandidates(
     if (mine.length + general.length < t.count) notes.push(`「${t.topic}」要 ${t.count} 題，只找到 ${mine.length + general.length} 題`);
   }
   if (searched && !serperKey) notes.push('沒有設定搜尋服務，只能用健檢找到的網友問題');
+  if (searchErrors) notes.push(`搜尋服務出錯 ${searchErrors} 次（可能額度用完），補找的題目會變少`);
   return { checkedAt: new Date().toISOString(), targets: topics, candidates, notes, options: o };
 }
 
@@ -387,6 +421,7 @@ export async function runQaSheet(
   const host = hostnameOf(origin);
   const serperKey = process.env.SERPER_API_KEY ?? '';
   if (!serperKey) notes.push('沒有設定搜尋服務，沒給出處的題目不會找網友原串');
+  searchErrors = 0;
 
   onStep('讀官網商品頁…');
   const catalog = await catalogFor(origin, o, notes);
@@ -443,5 +478,6 @@ export async function runQaSheet(
     };
   });
 
+  if (searchErrors) notes.push(`搜尋服務出錯 ${searchErrors} 次（可能額度用完），有些題目找不到網友原串`);
   return { brand, checkedAt: new Date().toISOString(), products: catalog.length, rows, notes, options: o };
 }
