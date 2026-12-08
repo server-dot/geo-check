@@ -1,6 +1,7 @@
 import { hostnameOf, isSameSite } from './geo-brand-visibility';
 import { askJson, parseJson, type RecommendVisibility } from './geo-recommend-visibility';
 import type { MatchPage } from './geo-content-match';
+import { extractPageFacts, fetchWithTimeout } from './geo-audit-crawler';
 
 // GEO 進度表（12-08，公司內部用）：照「Relove GEO 進度表」範本，每家 AI 一段、六個檢查項目，
 // 「具體檢查內容」放程式算的數字，「GEO 建議事項」讓 AI 照數字起草。
@@ -119,6 +120,23 @@ ${rows.map((r, i) => `(${i}) ${r.item}：${r.detail}`).join('\n')}
   return rows.map((_, i) => (typeof list[i] === 'string' ? (list[i] as string).trim() : ''));
 }
 
+async function fetchOwnPages(origin: string, answers: Flat[], domain: string): Promise<MatchPage[]> {
+  const urls = [origin + '/', ...new Set(answers.flatMap((a) => a.citations.filter((c) => c.isSelf || isSameSite(hostnameOf(c.url), domain)).map((c) => c.url.split('#')[0])))].slice(0, 12);
+  const got = await Promise.all(
+    urls.map(async (u) => {
+      try {
+        const res = await fetchWithTimeout(u, 10000);
+        if (!res.ok) return null;
+        const f = extractPageFacts(await res.text(), u, 0, res.status, true, origin);
+        return f.mainText ? { url: u, title: f.title, text: f.mainText } : null;
+      } catch {
+        return null;
+      }
+    }),
+  );
+  return got.filter((p): p is MatchPage => !!p);
+}
+
 export async function buildGeoTracker(
   rv: RecommendVisibility,
   origin: string,
@@ -139,13 +157,15 @@ export async function buildGeoTracker(
 
   onStep?.('核對 AI 講的品牌資訊…');
   const brandAnswers = flat.filter((a) => a.aboutBrand);
+  // 從檢測紀錄打開的報告沒有爬到的頁（只留 1 小時）：直接抓官網首頁＋問到品牌的回答引用的官網頁（免費，只是 HTTP）
+  if (!pages.length && brandAnswers.length) pages = await fetchOwnPages(origin, brandAnswers, domain);
   const accByIdx = new Map<number, Accuracy>();
   for (let i = 0; i < brandAnswers.length; i += 5) {
     const part = brandAnswers.slice(i, i + 5);
     const got = await Promise.all(part.map((a) => checkAccuracy(brand, a, pages, siteText, apiKey).catch(() => null)));
     part.forEach((a, k) => got[k] && accByIdx.set(a.idx, got[k]!));
   }
-  if (!pages.length && brandAnswers.length) notes.push('這份報告沒有爬到的官網頁面，品牌資訊只對了首頁，查不到的會比較多。');
+  if (!pages.length && brandAnswers.length) notes.push('官網頁面抓不到，品牌資訊沒辦法核對。');
 
   const engines: TrackerEngine[] = [];
   for (const e of ENGINES) {
