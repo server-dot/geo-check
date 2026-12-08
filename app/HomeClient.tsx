@@ -19,7 +19,6 @@ import { buildCategories5, computeOverallScore } from "@/lib/geo-score";
 import { crawlersOnly } from "@/lib/geo-ai-crawlers";
 import { DEEP_AUDIT_KEYS } from "@/lib/geo-audit-rules";
 import { track } from "@/lib/ga";
-import { SITE_NAME } from "@/lib/site";
 // 報告目錄切換：每一頁要顯示哪些區塊（section id）。沒列的頁就只顯示同名那一區
 const REPORT_PAGES: Record<string, string[]> = {
   overview: ["overview"],
@@ -2077,9 +2076,12 @@ export default function HomeClient({
                 {/* Link 到同一個 / 只換網址、報告還留在畫面上 → 用 <a> 整頁重載 */}
                 {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
                 <a href="/" className="report-shell-logo flex items-center gap-2.5">
-                  {/* eslint-disable-next-line @next/next/no-img-element -- 固定素材 */}
-                  <img src="/geocheck-logo.webp" alt="" className="h-[26px] w-[38px] object-contain" />
-                  <span className="text-[16px] font-bold text-paper">{SITE_NAME}</span>
+                  {/* 積木行銷橫式 logo 的字是黑的，深色側欄放白底 */}
+                  <span className="rounded-md bg-white px-2 py-1">
+                    {/* eslint-disable-next-line @next/next/no-img-element -- 固定素材 */}
+                    <img src="/stack-logo-horizontal.png" alt="積木行銷" className="h-[22px] w-[88px] object-contain" />
+                  </span>
+                  <span className="text-[16px] font-bold text-paper">GEO 健檢</span>
                 </a>
                 {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
                 <a href="/" className="report-shell-link mt-2 inline-block text-[14px]">← 回首頁</a>

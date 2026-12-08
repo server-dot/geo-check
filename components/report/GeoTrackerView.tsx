@@ -35,9 +35,10 @@ export function GeoTrackerView({ jobId, refreshKey }: { jobId: string; refreshKe
         <p className="text-[15px] text-ink3">
           一般題 {t.general} 題、問到品牌 {t.aboutBrand} 題・{new Date(t.checkedAt).toLocaleString("zh-TW")}
         </p>
-        <a href={`/api/geo/tracker/export?jobId=${encodeURIComponent(jobId)}`} className="rounded-lg bg-ink px-4 py-2 text-[15px] font-semibold text-paper">
+        {/* <a> 的文字色會被 globals.css 沒包 layer 的規則蓋掉（深底看不到字），用 button */}
+        <button type="button" onClick={() => (window.location.href = `/api/geo/tracker/export?jobId=${encodeURIComponent(jobId)}`)} className="rounded-lg bg-ink px-4 py-2 text-[15px] font-semibold text-paper">
           下載 Excel
-        </a>
+        </button>
       </div>
       {t.notes.map((n) => (
         <p key={n} className="mt-2 text-[14px] text-ink3">
