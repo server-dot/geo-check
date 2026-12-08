@@ -186,7 +186,7 @@ export async function runVisibilityQueries(
 // 從一段文字猜一個能拿去問 AI 的品牌名稱：中文站標題／機構名常見「品牌｜賣點｜賣點」這種疊法，
 // 取第一段最接近真實品牌名稱；沒有分隔符就整段用（截斷避免整句拿去問）。
 function firstSegment(text: string): string {
-  const first = text.split(/[|｜\-–—:：]/)[0]?.trim() ?? '';
+  const first = text.split(/[|｜\-–—:：·・•]/)[0]?.trim() ?? '';  // 「Round2 Hair Salon · 質感美髮沙龍」
   return (first || text.trim()).slice(0, 30);
 }
 

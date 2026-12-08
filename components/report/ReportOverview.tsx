@@ -38,19 +38,10 @@ export function shortEngine(engine: string): string {
   return engine.split(/[（(]/)[0].trim();
 }
 
-// 跟 lib/geo-recommend-visibility.ts 的 brandTokens 同一套規則（那支檔案有伺服器端的 import，前端不能直接拿）
-function selfTokens(brandName: string): string[] {
-  const full = brandName.trim().toLowerCase();
-  const out = new Set<string>();
-  if (full.length >= 2) out.add(full);
-  const latin = full.match(/^[a-z0-9][a-z0-9\-]{2,}/)?.[0];
-  if (latin) out.add(latin);
-  const head = full.split(/[\s|｜\-–—:：]/)[0]?.trim();
-  // 中文兩個字就是完整品牌名（康寶、婦潔），英文兩個字母（HH）才會誤中一堆東西
-  if (head && (head.length >= 3 || (head.length === 2 && /^[\u4e00-\u9fff]{2}$/.test(head)))) out.add(head);
-  // 「康寶 Knorr」後面的英文名也要比
-  for (const w of full.match(/[a-z][a-z0-9\-]{3,}/g) ?? []) out.add(w);
-  return [...out];
+// 自家的寫法：完整品牌名，加上伺服器判成「是你」的名字（AI 讀官網認的，或網址對得上的）。
+// 不再把品牌名拆成單字比：12-08 Round2 Hair Salon 拆出 hair，WorHair、Oppa Korea Hair Salon 都被當成你
+function selfTokens(rec: { brandName: string; names: NameLike[] }): string[] {
+  return [...new Set([rec.brandName, ...rec.names.filter((n) => n.isSelf && n.kind !== "channel").map((n) => n.name)].map((x) => x.trim().toLowerCase()).filter((x) => x.length >= 2))];
 }
 
 function spellingTokens(name: string): string[] {
@@ -116,12 +107,8 @@ export function buildBrandTable(rec: RecommendLike): BrandTable {
   // 自己這一列用「回答正文有沒有點名你」（namedSelf）算，跟上面的大數字同一個來源。
   // 抽名字那一步的 isSelf 只認得名字長得像品牌的，會少算（站名跟賣的品牌不同時）。
   const selfHits = flat.map((f, i) => (f.namedSelf ? i : -1)).filter((i) => i >= 0);
-  const isSelfName = (n: string) => {
-    const k = n.toLowerCase();
-    return selfTokens(rec.brandName).some((t) => k.includes(t) || (k.length >= 3 && t.includes(k)));
-  };
   const selfName =
-    rec.names.find((n) => isSelfName(n.name))?.name ??
+    [...rec.names].filter((n) => n.isSelf && n.kind !== "channel").sort((a, b) => (b.answers?.length ?? b.count) - (a.answers?.length ?? a.count))[0]?.name ??
     rec.brandName.match(/^[A-Za-z0-9][A-Za-z0-9\-]{2,}/)?.[0] ??
     // 第一段太短就用全名：「Q kangber」切出來只剩「Q」（11-12 aiqkangber 問完 AI 標題變成 Q）
     ((first) => ([...first].length >= 2 ? first : rec.brandName.trim()))(rec.brandName.split(/[\s|｜]/)[0]);
@@ -139,9 +126,8 @@ export function buildBrandTable(rec: RecommendLike): BrandTable {
 
   const others: BrandRow[] = merged
     // 11-12 試過不分對手／通路全部列，同一天小積木又說「提到誰不等於是對手，出任務不是對手」，改回來。
-    // 不能直接用 n.isSelf 濾：抽名字時「那一行引用了你的網址」也會被標成 isSelf，
-    // 結果 AI 在同一行推的施巴、豐傑生醫都被當成你，從表裡消失。這裡只認名字對得上的。
-    .filter((n) => !isSelfName(n.name) && n.kind !== "channel")
+    // 是不是你由伺服器判（AI 讀官網認、網址對得上、那一行引用你的網址且沒點名你），前端不再自己拆字比
+    .filter((n) => !n.isSelf && n.kind !== "channel")
     .map((n) => ({
       name: n.name,
       isSelf: false,
@@ -157,7 +143,7 @@ export function buildBrandTable(rec: RecommendLike): BrandTable {
   const selfRank = self.count > 0 ? others.filter((o) => o.count > self.count).length + 1 : null;
 
   const channels = merged
-    .filter((n) => n.kind === "channel" && !isSelfName(n.name))
+    .filter((n) => n.kind === "channel" && !n.isSelf)
     .map((n) => ({ name: n.name, count: n.answers ? n.answers.length : n.count }))
     .sort((a, b) => b.count - a.count);
 
@@ -747,7 +733,7 @@ function normUrl(u: string): string {
 }
 
 export function buildCitedPages(rec: RecommendLike, table: BrandTable): CitedPage[] {
-  const self = selfTokens(rec.brandName);
+  const self = selfTokens(rec);
   const selfSlugs = brandSlugs([table.rows.find((r) => r.isSelf)?.name ?? "", rec.brandName]);
   const rivalRows = table.rows.filter((r) => !r.isSelf);
   // 平台／通路（出任務、蝦皮…）的網站不是對手官網：網域對到通路名就歸「電商／平台」，品牌記成通路名
