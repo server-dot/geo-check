@@ -71,15 +71,19 @@ type Accuracy = { right: number; wrong: number; unknown: number; wrongs: string[
 
 // 一則回答講到品牌的事，逐句對官網：對／錯／官網查不到
 async function checkAccuracy(brand: string, a: Flat, pages: MatchPage[], fallback: string, apiKey: string): Promise<Accuracy> {
+  // 這則回答自己引用的官網頁優先（品牌常有兩個網域：形象站＋購物站），再補最相關的
+  const cited = new Set(a.citations.map((c) => c.url.split('#')[0]));
+  const own = pages.filter((p) => cited.has(p.url));
   const site = pages.length
-    ? relevantPages(a.answer, pages)
+    ? [...own, ...relevantPages(a.answer, pages.filter((p) => !cited.has(p.url)), Math.max(1, 4 - own.length))]
+        .slice(0, 5)
         .map((p) => `【${p.title || p.url}】${p.url}\n${p.text.slice(0, 2500)}`)
         .join('\n\n')
     : fallback;
   const prompt = `下面是 AI 回答網友問「${a.question}」的內容，和「${brand}」官網的內容。
 把回答裡講到 ${brand} 的具體資訊一句一句挑出來（商品名、成分、規格、價格、功效說法、哪裡買、品牌背景…），每一句對官網判斷：
 - right：官網有寫，而且一致
-- wrong：官網寫的跟它不一樣（例如商品名、規格、價格、成分不同）
+- wrong：官網明確寫了不一樣的內容（例如同一個商品的規格、價格、成分不同）。官網只是沒提到，不算 wrong，算 unknown
 - unknown：官網沒寫到，沒辦法確認（網友心得、評價、別家網站的說法都算這類）
 不要把一般常識或建議（「敏感肌要選溫和的」）算進來。
 
@@ -108,7 +112,7 @@ async function draftAdvice(brand: string, engine: string, rows: TrackerRow[], ap
 ${rows.map((r, i) => `(${i}) ${r.item}：${r.detail}`).join('\n')}
 
 規則：
-- 每句 40 字內，直接講要做什麼（補哪類內容、經營哪些第三方平台、修正哪個錯誤資訊），不要重講數字。
+- 每句 50 字內，直接講要做什麼，而且要具體：點名要去露出的網站（從「最常被引用的網站」挑）、要追的對手、要補的內容主題、要修正的那句錯誤資訊。不要寫「持續優化官網內容」「提升品牌曝光」這種空話，不要重講數字。
 - 不要把結果怪到 robots.txt、Schema、llms.txt 這些技術設定上，AI 推不推薦跟這些沒有直接因果。
 - 不要說現有文章寫得不好；缺內容就寫「建議之後補一篇…」。
 - 對手出現率高的，說可以去對手被引用的那類網站（論壇、媒體、比較文）露出。
@@ -120,8 +124,8 @@ ${rows.map((r, i) => `(${i}) ${r.item}：${r.detail}`).join('\n')}
   return rows.map((_, i) => (typeof list[i] === 'string' ? (list[i] as string).trim() : ''));
 }
 
-async function fetchOwnPages(origin: string, answers: Flat[], domain: string): Promise<MatchPage[]> {
-  const urls = [origin + '/', ...new Set(answers.flatMap((a) => a.citations.filter((c) => c.isSelf || isSameSite(hostnameOf(c.url), domain)).map((c) => c.url.split('#')[0])))].slice(0, 12);
+async function fetchOwnPages(origin: string, answers: Flat[], domain: string, have: Set<string>): Promise<MatchPage[]> {
+  const urls = [...new Set([origin + '/', ...answers.flatMap((a) => a.citations.filter((c) => c.isSelf || isSameSite(hostnameOf(c.url), domain)).map((c) => c.url.split('#')[0]))])].filter((u) => !have.has(u)).slice(0, 20);
   const got = await Promise.all(
     urls.map(async (u) => {
       try {
@@ -158,7 +162,11 @@ export async function buildGeoTracker(
   onStep?.('核對 AI 講的品牌資訊…');
   const brandAnswers = flat.filter((a) => a.aboutBrand);
   // 從檢測紀錄打開的報告沒有爬到的頁（只留 1 小時）：直接抓官網首頁＋問到品牌的回答引用的官網頁（免費，只是 HTTP）
-  if (!pages.length && brandAnswers.length) pages = await fetchOwnPages(origin, brandAnswers, domain);
+  // 有爬到的頁也補抓：回答引用的官網頁常在另一個網域（Relove 的購物站 reloveshop.com.tw），爬蟲沒爬到
+  if (brandAnswers.length) {
+    const have = new Set(pages.map((p) => p.url));
+    pages = [...pages, ...(await fetchOwnPages(origin, brandAnswers, domain, have))];
+  }
   const accByIdx = new Map<number, Accuracy>();
   for (let i = 0; i < brandAnswers.length; i += 5) {
     const part = brandAnswers.slice(i, i + 5);
