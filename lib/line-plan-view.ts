@@ -97,6 +97,40 @@ export function rivalSentences(plan: LinePlan): { gaps: { item: string; who: Riv
   return { gaps, strong, strongItems };
 }
 
+// ── 跟對手網站比：表格版（12-09 小積木：句子版看不懂、對手不只一家）───────
+// 列＝客人買之前想看的內容（白話），欄＝你＋每一家讀得到的對手。報告頁和下載的 HTML 共用
+export const RIVAL_CHECK_LABEL: Record<string, string> = {
+  '教學／指南入口': '選單有教學、知識文章',
+  段落小標: '商品頁分段寫（適合誰、怎麼用）',
+  常見問題: '商品頁有常見問題',
+  '怎麼選／比較': '有教客人怎麼挑、怎麼比',
+  '成分／規格說明': '商品頁寫了成分、規格',
+  實測或第三方檢驗: '有放實測或檢驗報告',
+  評價資料: '商品頁有客人評價',
+};
+export type RivalMark = 'yes' | 'some' | 'no' | 'na';
+export const RIVAL_MARK_TEXT: Record<RivalMark, string> = { yes: '✓', some: '△', no: '✗', na: '—' };
+export const RIVAL_LEGEND = '✓ 大部分頁面有　△ 少數頁面有　✗ 沒有';
+const rivalMark = (t: string): RivalMark => {
+  if (t === '讀不到') return 'na';
+  if (t === '選單沒看到') return 'no';
+  const m = t.match(/^(\d+)\/(\d+)/);
+  if (!m) return 'yes'; // 選單項目名
+  const [a, b] = [Number(m[1]), Number(m[2])];
+  return a === 0 ? 'no' : a * 2 >= b ? 'yes' : 'some';
+};
+export function rivalMatrix(plan: LinePlan) {
+  const rows = plan.rivals.filter((r) => RIVAL_CHECK_LABEL[r.item]);
+  const cols = plan.rivalSites.map((r, i) => ({ name: r.name, url: r.url, i })).filter((c) => rows.some((row) => row.cells[c.i] && row.cells[c.i].text !== '讀不到'));
+  const unread = plan.rivalSites.filter((r) => !cols.some((c) => c.name === r.name)).map((r) => r.name);
+  return {
+    selfUrl: rows[0]?.selfUrl || plan.keywords[0]?.page || '',
+    cols,
+    unread,
+    rows: rows.map((r) => ({ label: RIVAL_CHECK_LABEL[r.item], self: { mark: rivalMark(r.self), text: r.self }, cells: cols.map((c) => ({ mark: rivalMark(r.cells[c.i]?.text ?? '讀不到'), text: r.cells[c.i]?.text ?? '' })) })),
+  };
+}
+
 // ── 其他 ─────────────────────────────
 export const pagePath = (u: string) => {
   try {

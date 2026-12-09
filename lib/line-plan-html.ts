@@ -1,6 +1,6 @@
 import type { LinePlan } from './line-plan-types';
 import { pageName } from './line-plan-types';
-import { AI_TEXT, FORUM_KINDS, FORUM_SITES, cleanForumTitle, forumAdvice, forumKind, type ForumAdvice, pagePath, rankText, NO_DATA_NOTE, rivalSentences, topHref, topSplit, topTitle, type PlanForumPost, type TopHit } from './line-plan-view';
+import { AI_TEXT, FORUM_KINDS, FORUM_SITES, cleanForumTitle, forumAdvice, forumKind, type ForumAdvice, pagePath, rankText, NO_DATA_NOTE, RIVAL_LEGEND, RIVAL_MARK_TEXT, rivalMatrix, type RivalMark, topHref, topSplit, topTitle, type PlanForumPost, type TopHit } from './line-plan-view';
 
 // 作戰清單「下載報告（HTML）」：一個檔案就能打開，不用登入、不連我們的網站。
 // 12-02 小積木：用戶可以選報告版（HTML）或 Excel。報告版「多點圖、不要細節到太誇張」：
@@ -224,27 +224,8 @@ export function buildPlanHtml(plan: LinePlan, forum: PlanForumPost[], logos: For
   const forumSec = section('forum', '網友在問什麼', '網友在 PTT、Dcard 等論壇問過、跟你產品有關的問題；點標題看原文', planForumHtml(forum, logos, forumAdvice(forum, plan.brand, [...new Set(kws.map((k) => k.line))])), SEC_ICON.forum, '#6550d2');
 
   // ⑥ 跟對手網站比：你 vs 對手勾叉
-  // 12-09 小積木：「完全看不懂在比啥，而且我不是一堆對手嗎」→ 一張表：列＝客人買之前想看的內容（白話），欄＝你＋每一家讀得到的對手
-  const CHECK_LABEL: Record<string, string> = {
-    '教學／指南入口': '選單有教學、知識文章',
-    段落小標: '商品頁分段寫（適合誰、怎麼用）',
-    常見問題: '商品頁有常見問題',
-    '怎麼選／比較': '有教客人怎麼挑、怎麼比',
-    '成分／規格說明': '商品頁寫了成分、規格',
-    實測或第三方檢驗: '有放實測或檢驗報告',
-    評價資料: '商品頁有客人評價',
-  };
-  const mark = (t: string) => {
-    if (t === '讀不到') return '<span class="muted">—</span>';
-    if (t === '選單沒看到') return '<span class="n">✗</span>';
-    const m = t.match(/^(\d+)\/(\d+)/);
-    if (!m) return `<span class="y" title="${esc(t)}">✓</span>`; // 選單項目名
-    const [a, b] = [Number(m[1]), Number(m[2])];
-    return a === 0 ? '<span class="n">✗</span>' : a * 2 >= b ? `<span class="y" title="${esc(t)}">✓</span>` : `<span class="mid2" title="${esc(t)}">△</span>`;
-  };
-  const rowsR = plan.rivals.filter((r) => CHECK_LABEL[r.item]);
-  const cols = plan.rivalSites.map((r, i) => ({ ...r, i })).filter((r) => rowsR.some((row) => row.cells[r.i] && row.cells[r.i].text !== '讀不到'));
-  const unread = plan.rivalSites.filter((r) => !cols.some((c) => c.name === r.name)).map((r) => r.name);
+  // 12-09 小積木：「完全看不懂在比啥，而且我不是一堆對手嗎」→ 一張表（判斷在 line-plan-view rivalMatrix，報告頁共用）
+  const mx = rivalMatrix(plan);
   const hostOf = (u: string) => {
     try {
       return new URL(u).hostname;
@@ -252,12 +233,13 @@ export function buildPlanHtml(plan: LinePlan, forum: PlanForumPost[], logos: For
       return '';
     }
   };
+  const cell = (m: { mark: RivalMark; text: string }) => `<span class="${m.mark === 'yes' ? 'y' : m.mark === 'no' ? 'n' : m.mark === 'some' ? 'mid2' : 'muted'}"${m.text ? ` title="${esc(m.text)}"` : ''}>${RIVAL_MARK_TEXT[m.mark]}</span>`;
   const brandHead = (name: string, url: string, self = false) => `<th class="bh${self ? ' me' : ''}">${domainMark(hostOf(url), self)}<span>${self ? `${esc(name)}（你）` : link(url, name)}</span></th>`;
-  const rivals = rowsR.length && cols.length
-    ? section('rivals', '跟對手網站比', `打開你和 AI 推薦的 ${cols.length} 家同業的商品頁，看客人買之前想知道的東西有沒有寫`,
-        `<div class="scroll"><table class="vsx"><thead><tr><th></th>${brandHead(plan.brand, rowsR[0]?.selfUrl || kws[0]?.page || '', true)}${cols.map((c) => brandHead(c.name, c.url)).join('')}</tr></thead><tbody>${rowsR
-          .map((r) => `<tr><td class="b">${esc(CHECK_LABEL[r.item])}</td><td class="me">${mark(r.self)}</td>${cols.map((c) => `<td>${mark(r.cells[c.i]?.text ?? '讀不到')}</td>`).join('')}</tr>`)
-          .join('')}</tbody></table></div><p class="muted">✓ 大部分頁面有　△ 少數頁面有　✗ 沒有${unread.length ? `　｜　${unread.map(esc).join('、')} 的網站打不開，沒有列` : ''}</p>`, SEC_ICON.rivals, '#b8342c')
+  const rivals = mx.rows.length && mx.cols.length
+    ? section('rivals', '跟對手網站比', `打開你和 AI 推薦的 ${mx.cols.length} 家同業的商品頁，看客人買之前想知道的東西有沒有寫`,
+        `<div class="scroll"><table class="vsx"><thead><tr><th></th>${brandHead(plan.brand, mx.selfUrl, true)}${mx.cols.map((c) => brandHead(c.name, c.url)).join('')}</tr></thead><tbody>${mx.rows
+          .map((r) => `<tr><td class="b">${esc(r.label)}</td><td class="me">${cell(r.self)}</td>${r.cells.map((c) => `<td>${cell(c)}</td>`).join('')}</tr>`)
+          .join('')}</tbody></table></div><p class="muted">${RIVAL_LEGEND}${mx.unread.length ? `　｜　${mx.unread.map(esc).join('、')} 的網站打不開，沒有列` : ''}</p>`, SEC_ICON.rivals, '#b8342c')
     : '';
 
   return `<!DOCTYPE html>

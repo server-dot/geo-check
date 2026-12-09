@@ -5,7 +5,7 @@
 
 import { useEffect, useState } from "react";
 import { MAX_LINE_KEYWORDS, MAX_NAMED_RIVALS, estimateUsd, type LineCandidate, type LinePlan as BasePlan, pageName } from "@/lib/line-plan-types";
-import { AI_TEXT, cleanForumTitle, forumAdvice, pagePath, rankText, rivalSentences, topHref, topSplit, topTitle, type PlanForumPost, type TopHit } from "@/lib/line-plan-view";
+import { AI_TEXT, cleanForumTitle, forumAdvice, pagePath, rankText, RIVAL_LEGEND, RIVAL_MARK_TEXT, rivalMatrix, topHref, type RivalMark, topSplit, topTitle, type PlanForumPost, type TopHit } from "@/lib/line-plan-view";
 import { ForumBoard } from "./ForumTags";
 
 type Plan = BasePlan & { forumPosts?: PlanForumPost[] };
@@ -71,26 +71,56 @@ function ForumAdviceList({ plan }: { plan: Plan }) {
   );
 }
 
-// 對手官網比較的句子規則在 lib/line-plan-view.ts（下載的 HTML 也用）
-function RivalSummary({ plan }: { plan: Plan }) {
-  const { gaps, strong } = rivalSentences(plan);
-  if (!gaps.length && !strong.length) return null;
+// 跟對手網站比（12-09 改表格）：判斷在 lib/line-plan-view.ts rivalMatrix，下載的 HTML 也用
+const MARK_CLS: Record<RivalMark, string> = { yes: "text-ok", some: "text-warn", no: "text-fail", na: "text-ink3 font-normal" };
+const hostOf = (u: string) => {
+  try {
+    return new URL(u).hostname;
+  } catch {
+    return "";
+  }
+};
+function BrandHead({ name, url, self }: { name: string; url: string; self?: boolean }) {
+  const host = hostOf(url);
   return (
-    <Section title="跟對手網站比" note="對手名字點了開他那頁">
-      <ul className="list-disc space-y-1 pl-5 text-ink2">
-        {gaps.map((g) => (
-          <li key={g.say}>
-            {g.who.map((w, i) => (
-              <span key={w.url + i}>
-                {i > 0 && "、"}
-                <a href={w.url} target="_blank" rel="noopener noreferrer" className="report-table-link">{w.name}</a>
-              </span>
+    <th className={`px-3 pb-2 align-bottom text-[13px] font-semibold text-ink ${self ? "bg-[#fcb41814]" : ""}`}>
+      {/* eslint-disable-next-line @next/next/no-img-element -- 各網站小 Logo */}
+      {host && <img src={`https://www.google.com/s2/favicons?domain=${host}&sz=64`} alt="" width={22} height={22} className="mx-auto mb-1 rounded border border-line bg-white" />}
+      {self ? `${name}（你）` : <a href={url} target="_blank" rel="noopener noreferrer" className="report-table-link">{name}</a>}
+    </th>
+  );
+}
+function RivalSummary({ plan }: { plan: Plan }) {
+  const mx = rivalMatrix(plan);
+  if (!mx.rows.length || !mx.cols.length) return null;
+  return (
+    <Section title="跟對手網站比" note={`打開你和 AI 推薦的 ${mx.cols.length} 家同業的商品頁，看客人買之前想知道的東西有沒有寫`}>
+      <div className="overflow-x-auto">
+        <table className="w-full text-center">
+          <thead>
+            <tr className="border-b border-line">
+              <th />
+              <BrandHead name={plan.brand} url={mx.selfUrl} self />
+              {mx.cols.map((c) => <BrandHead key={c.name} name={c.name} url={c.url} />)}
+            </tr>
+          </thead>
+          <tbody>
+            {mx.rows.map((r) => (
+              <tr key={r.label} className="border-b border-line last:border-0">
+                <td className="px-3 py-2.5 text-left font-semibold text-ink">{r.label}</td>
+                <td className={`bg-[#fcb41814] px-3 py-2.5 text-[18px] font-bold ${MARK_CLS[r.self.mark]}`} title={r.self.text}>{RIVAL_MARK_TEXT[r.self.mark]}</td>
+                {r.cells.map((c, i) => (
+                  <td key={i} className={`px-3 py-2.5 text-[18px] font-bold ${MARK_CLS[c.mark]}`} title={c.text}>{RIVAL_MARK_TEXT[c.mark]}</td>
+                ))}
+              </tr>
             ))}
-            {g.say}
-          </li>
-        ))}
-        {strong.map((t) => <li key={t} className="text-ok">{t}</li>)}
-      </ul>
+          </tbody>
+        </table>
+      </div>
+      <p className="mt-2 text-[14px] text-ink3">
+        {RIVAL_LEGEND}
+        {mx.unread.length > 0 && `　｜　${mx.unread.join("、")} 的網站打不開，沒有列`}
+      </p>
     </Section>
   );
 }
