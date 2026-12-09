@@ -53,14 +53,33 @@ const num = (d?: DimLike | null) => Number(d?.label?.match(/[\d,]+(?= (元|個|�
 const shortName = (n: string) => {
   const s = n.split(/[（(／/]/)[0].trim();
   const head = s.split(" ")[0];
-  return s.length > 8 && head.length >= 2 && /[\u4e00-\u9fff]/.test(head) ? head : s;
+  // 英文品牌頭也要截（12-09「Femfresh 芳芯私密潔膚露－純淨舒爽」整串上圖），但太短的英文字（La、Dr）不截
+  return s.length > 8 && head.length >= 2 && (/[\u4e00-\u9fff]/.test(head) || head.length >= 4) ? head : s;
 };
+
+// 12-09 Relove 私密清潔：縱軸大家都在 -1.8～-1.4（都是日常清潔），全擠在最底下一排、上面四分之三空白、名字疊成一團。
+// 某一軸的點分得很窄時，以點的中間為中心放大到圖中間（比例、順序不變；至少保留 ±0.8 的範圍，不把小差距放大成兩個極端），
+// 這時中線已經不是「0」，不畫那條中線。
+export type FittedMap = RivalMapLike & { fitX?: boolean; fitY?: boolean };
+function fitAxes(m: RivalMapLike): FittedMap {
+  const fit = (vs: number[]) => {
+    const lo = Math.min(...vs), hi = Math.max(...vs);
+    if (hi - lo >= 2.4) return null;
+    const c = (lo + hi) / 2, half = Math.max((hi - lo) / 2, 0.8);
+    return (v: number) => ((v - c) / half) * 1.6;
+  };
+  const fx = fit([m.self.x, ...m.points.map((p) => p.x)]);
+  const fy = fit([m.self.y, ...m.points.map((p) => p.y)]);
+  if (!fx && !fy) return m;
+  const ax = fx ?? ((v: number) => v), ay = fy ?? ((v: number) => v);
+  return { ...m, fitX: !!fx, fitY: !!fy, self: { ...m.self, x: ax(m.self.x), y: ay(m.self.y) }, points: m.points.map((p) => ({ ...p, x: ax(p.x), y: ay(p.y) })) };
+}
 
 // AI 給分很極端（大多 ±2、±1.5），照原分數畫會全擠在四個角（11-18 小積木：「為何還是很偏激」）。
 // 改成照順序平均攤開：每個軸上把出現過的分數由小到大排，等距放；順序不變、同分的還是同一個位置。
 // 圖上看的是「各家互相比誰比較偏哪邊」，不是絕對分數。
 function spreadOut(m: RivalMapLike): RivalMapLike {
-  if ((m.v ?? 0) >= 3) return m; // 新做法是實際數字換算的位置，照原位置畫
+  if ((m.v ?? 0) >= 3) return fitAxes(m); // 新做法是實際數字換算的位置，比例不變，只把擠在一角的放大到圖中間
   const rank = (vs: number[]) => {
     const u = [...new Set(vs)].sort((a, b) => a - b);
     return (v: number) => (u.length < 2 ? 0 : -1.6 + (3.2 * u.indexOf(v)) / (u.length - 1));
@@ -75,7 +94,7 @@ const SIZE = 460; // 圖的高（viewBox）；寬多留右邊給最右排的名�
 const W = SIZE + 120;
 const PAD = 48;
 
-function Plot({ map, selfName, pick, onPick }: { map: RivalMapLike; selfName: string; pick: string; onPick: (n: string) => void }) {
+function Plot({ map, selfName, pick, onPick }: { map: FittedMap; selfName: string; pick: string; onPick: (n: string) => void }) {
   const clip = useId(); // 總覽縮圖和這頁各有一張，id 不能一樣
   const inner = SIZE - PAD * 2;
   // 分數 ±2 的點不要壓在框線上（會跟軸的文字疊在一起），內縮 22
@@ -89,11 +108,14 @@ function Plot({ map, selfName, pick, onPick }: { map: RivalMapLike; selfName: st
     .map((p) => ({ ...p, cx: px(p.x), cy: py(p.y), ly: py(p.y), w: textW(p.name === "__self" ? selfName : shortName(p.name)) + 16 }))
     .sort((a, b) => a.cy - b.cy || (a.name === "__self" ? -1 : 1) || a.cx - b.cx);
   const placed: { x1: number; x2: number; y: number }[] = [];
-  const hits = (cx: number, cy: number, w: number) => placed.some((p) => cx - 6 < p.x2 && cx + w > p.x1 && Math.abs(cy - p.y) < GAP - 1);
+  // 名字也不能壓到別家的圓點（12-09：五家價位差不多擠成一排，名字蓋在旁邊的點上）
+  const hits = (cx: number, cy: number, w: number, self: string) =>
+    placed.some((p) => cx - 6 < p.x2 && cx + w > p.x1 && Math.abs(cy - p.y) < GAP - 1) ||
+    all.some((o) => o.name !== self && o.cx > cx + 2 && o.cx - 6 < cx + w && Math.abs(o.cy - cy) < GAP / 2 + 3);
   for (const d of all) {
     const base = d.cy;
     let cy = base;
-    for (let k = 1; hits(d.cx, cy, d.w) && k < 40; k++) cy = base + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * GAP;
+    for (let k = 1; hits(d.cx, cy, d.w, d.name) && k < 40; k++) cy = base + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * GAP;
     d.ly = Math.min(Math.max(cy, PAD - 8), SIZE - PAD + 8);
     placed.push({ x1: d.cx - 6, x2: d.cx + d.w, y: d.ly });
   }
@@ -114,8 +136,8 @@ function Plot({ map, selfName, pick, onPick }: { map: RivalMapLike; selfName: st
       <clipPath id={clip}>
         <rect x={PAD} y={PAD} width={inner} height={inner} />
       </clipPath>
-      <line x1={PAD} y1={mid} x2={SIZE - PAD} y2={mid} stroke="var(--line)" />
-      <line x1={mid} y1={PAD} x2={mid} y2={SIZE - PAD} stroke="var(--line)" />
+      {!map.fitY && <line x1={PAD} y1={mid} x2={SIZE - PAD} y2={mid} stroke="var(--line)" />}
+      {!map.fitX && <line x1={mid} y1={PAD} x2={mid} y2={SIZE - PAD} stroke="var(--line)" />}
       <rect x={PAD} y={PAD} width={inner} height={inner} fill="none" stroke="var(--line)" />
       <text x={PAD} y={SIZE - PAD + 22} className={axisText}>← {map.x.low}</text>
       <text x={SIZE - PAD} y={SIZE - PAD + 22} textAnchor="end" className={axisText}>{map.x.high} →</text>

@@ -2076,9 +2076,12 @@ export default function HomeClient({
                 {/* Link 到同一個 / 只換網址、報告還留在畫面上 → 用 <a> 整頁重載 */}
                 {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
                 <a href="/" className="report-shell-logo flex items-center gap-2.5">
-                  {/* 深色側欄用白字版 logo（透明底） */}
-                  {/* eslint-disable-next-line @next/next/no-img-element -- 固定素材 */}
-                  <img src="/stack-logo-horizontal-white.png" alt="積木行銷" className="h-[24px] w-[96px] object-contain" />
+                  {/* 12-09：官網橫式 logo 只有 200×50 會糊 → 圖示用 512px 積木純LOGO，「積木行銷」用文字（任何螢幕都銳利） */}
+                  <span className="flex items-center gap-1.5">
+                    {/* eslint-disable-next-line @next/next/no-img-element -- 固定素材 */}
+                    <img src="/stack-mark.png" alt="" className="h-[24px] w-auto" />
+                    <span className="text-[17px] font-black tracking-[0.06em] text-white">積木行銷</span>
+                  </span>
                   <span className="text-[16px] font-bold text-paper">GEO 健檢</span>
                 </a>
                 {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
