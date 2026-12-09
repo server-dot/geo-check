@@ -327,7 +327,7 @@ export function LinePlan({ jobId }: { jobId: string }) {
           </div>
 
           {!!plan.directions?.length && (
-            <Section title="品牌作戰方略" note="接下來 3～6 個月主打這幾件事，每條附這次查到的依據">
+            <Section title="品牌作戰方略" note="接下來 3～6 個月先做這幾件事">
               <ol className="divide-y divide-line">
                 {plan.directions.map((d, i) => (
                   <li key={d.title} className="grid grid-cols-[28px_1fr] gap-x-2 py-4 first:pt-0 last:pb-0">
@@ -340,12 +340,15 @@ export function LinePlan({ jobId }: { jobId: string }) {
                           <a href="#lp-forum" className="report-table-link ml-1.5 text-[14px]">看網友在問什麼 ↓</a>
                         )}
                       </p>
-                      {d.evidence.length > 0 && (
-                        <ul className="mt-1.5 list-disc pl-5 text-[14px] text-ink3">
-                          {d.evidence.map((e) => <li key={e}>{e}</li>)}
-                        </ul>
-                      )}
                       <p className="mt-1.5 text-[14px] text-ink3">三個月後看：{d.check}</p>
+                      {d.evidence.length > 0 && (
+                        <details className="mt-1 text-[14px] text-ink3">
+                          <summary className="cursor-pointer">看依據</summary>
+                          <ul className="mt-1 list-disc pl-5">
+                            {d.evidence.map((e) => <li key={e}>{e}</li>)}
+                          </ul>
+                        </details>
+                      )}
                     </div>
                   </li>
                 ))}

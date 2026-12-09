@@ -100,8 +100,9 @@ ${sites
 const DIR_ICON: [RegExp, string, string][] = [
   [/心得|口碑|社群|評價/, '#2a78d6', `<path d="M6 9h26v18H17l-7 6v-6H6z" ${ST}/><path d="M36 17h6v17h-4v6l-7-6H21" ${ST}/>`],
   [/通路|上架/, '#1f7a4d', `<path d="M8 18h32l-3-9H11zM10 18v20h28V18M20 38V27h8v11" ${ST}/>`],
-  [/文章|內容|講清楚/, '#6550d2', `<path d="M12 6h17l7 7v29H12zM29 6v7h7M17 22h14M17 28h14M17 34h9" ${ST}/>`],
-  [/推薦文|媒體|第三方/, '#8a5a12', `<path d="M8 10h26v28H12a4 4 0 0 1-4-4zM34 18h6v16a4 4 0 0 1-8 0M14 17h14M14 23h14M14 29h8" ${ST}/>`],
+  [/官網寫文章|內容|講清楚/, '#6550d2', `<path d="M12 6h17l7 7v29H12zM29 6v7h7M17 22h14M17 28h14M17 34h9" ${ST}/>`],
+  [/推薦文|媒體|部落客/, '#8a5a12', `<path d="M8 10h26v28H12a4 4 0 0 1-4-4zM34 18h6v16a4 4 0 0 1-8 0M14 17h14M14 23h14M14 29h8" ${ST}/>`],
+  [/廣告|宣稱/, '#96590a', `<path d="M24 6l18 32H6z" ${ST}/><path d="M24 18v10M24 33v1" ${ST}/>`],
   [/AI|認得|知道/, '#b8342c', `<path d="M17 33c0-5-6-7-6-15a13 13 0 0 1 26 0c0 8-6 10-6 15zM18 38h12M20 43h8" ${ST}/>`],
 ];
 const dirIcon = (title: string) => DIR_ICON.find(([re]) => re.test(title)) ?? ['#5f6a80', '#5f6a80', ICON.other];
@@ -138,11 +139,11 @@ export function buildPlanHtml(plan: LinePlan, forum: PlanForumPost[], logos: For
 
   // ① 品牌作戰方略（原「大方向」）：12-09 小積木要一打開就先看到，名字要一看就懂；每條一張圖示卡，文字保留完整
   const dirs = plan.directions?.length
-    ? section('directions', '品牌作戰方略', '接下來 3～6 個月主打這幾件事，每條附這次查到的依據',
+    ? section('directions', '品牌作戰方略', '接下來 3～6 個月先做這幾件事',
         `<ol class="dirs">${plan.directions
           .map((d, i) => {
             const [, color, svg] = dirIcon(d.title);
-            return `<li class="dcard" style="border-top-color:${color}"><div class="dhead"><span class="ring" style="background:${color}1f;color:${color}"><svg viewBox="0 0 48 48" width="34" height="34" aria-hidden="true">${svg}</svg></span><div><span class="dn" style="color:${color}">方略 ${i + 1}</span><b>${esc(d.title)}</b></div></div><p>${esc(d.why)}${/心得|口碑|社群/.test(d.title) && forum.length ? ` <a href="#forum">看網友在問什麼 ↓</a>` : ''}</p>${d.evidence.length ? `<ul class="ev">${d.evidence.map((e) => `<li>${esc(e)}</li>`).join('')}</ul>` : ''}<p class="check"><b>三個月後看</b>${esc(d.check)}</p></li>`;
+            return `<li class="dcard" style="border-top-color:${color}"><div class="dhead"><span class="ring" style="background:${color}1f;color:${color}"><svg viewBox="0 0 48 48" width="34" height="34" aria-hidden="true">${svg}</svg></span><div><span class="dn" style="color:${color}">方略 ${i + 1}</span><b>${esc(d.title)}</b></div></div><p>${esc(d.why)}${/心得|口碑|社群/.test(d.title) && forum.length ? ` <a href="#forum">看網友在問什麼 ↓</a>` : ''}</p><p class="check"><b>三個月後看</b>${esc(d.check)}</p>${d.evidence.length ? `<details><summary>看依據</summary><ul class="ev">${d.evidence.map((e) => `<li>${esc(e)}</li>`).join('')}</ul></details>` : ''}</li>`;
           })
           .join('')}</ol>`, SEC_ICON.plan, '#8a5a05')
     : '';
@@ -237,7 +238,7 @@ ul.pills{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-wrap:wrap;ga
 footer{color:var(--ink3);font-size:13px;margin-top:8px}
 @media print{body{background:#fff}section,.card{break-inside:avoid}details{display:block}}
 </style></head><body><main>
-<header><h1>${esc(plan.brand)} 作戰清單</h1><p>${esc(date)} 查詢・這次看的關鍵字</p><ul class="pills">${kws.map((k) => `<li><span class="pill kw">${esc(k.keyword)}</span></li>`).join('')}</ul></header>
+<header><h1>${esc(plan.brand)} 作戰清單</h1><p>${esc(date)} 查詢</p></header>
 ${dirs}${pos}${todos}${forumSec}${rivals}
 <details class="muted"><summary>這次沒查到的部分</summary><p>${esc(plan.notes.join('；') || '無')}</p></details>
 <footer>積木 GEO 健檢產出。Google 名次和 AI 回答會隨時間變，以查詢當天為準。</footer>
