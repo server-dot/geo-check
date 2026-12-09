@@ -71,6 +71,8 @@ function ForumAdviceList({ plan }: { plan: Plan }) {
   );
 }
 
+const REPICK_ARCHIVED = true;
+
 // 跟對手網站比（12-09 改表格）：判斷在 lib/line-plan-view.ts rivalMatrix，下載的 HTML 也用
 const MARK_CLS: Record<RivalMark, string> = { yes: "text-ok", some: "text-warn", no: "text-fail", na: "text-ink3 font-normal" };
 const hostOf = (u: string) => {
@@ -451,9 +453,8 @@ export function LinePlan({ jobId }: { jobId: string }) {
 
           {plan.rivals.length > 0 && <RivalSummary plan={plan} />}
 
-          {plan.notes.length > 0 && <p className="text-[14px] text-ink3">⚠ {plan.notes.join("；")}</p>}
-
-          {!lines && (
+          {/* 12-09 小積木：「這次沒查到的部分」不用標示；「換產品線重跑」看不懂，先封存（REPICK_ARCHIVED 改 false 就回來） */}
+          {!REPICK_ARCHIVED && !lines && (
             <details className="rounded-xl border border-line bg-card px-5 py-3">
               <summary className="cursor-pointer text-[15px] text-ink2">換產品線重跑</summary>
               <div className="mt-3">
