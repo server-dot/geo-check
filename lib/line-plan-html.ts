@@ -204,13 +204,20 @@ export function buildPlanHtml(plan: LinePlan, forum: PlanForumPost[], logos: For
         .map((m) => `<li><a class="pill" href="${esc(m.url)}" target="_blank" rel="noopener noreferrer">${domainMark(m.site)}<span>${esc(m.site.replace(/^www\./, ''))}</span><span class="chip line">寫了 ${esc(m.mentions)}</span><span class="muted" aria-hidden="true">↗</span></a></li>`)
         .join('')}</ul></div>${roleChip(mediaTodo!.role)}</li></ul></div>`
     : '';
+  // 12-09 小積木嫌 AI 缺點那條一大坨字 → 先一句怎麼做，缺點一條一行
+  const todoBody = (t: LinePlan['todos'][number]) => {
+    const m = t.todo.match(/^AI 介紹你時提到這些缺點：(.+?)。(逐條確認.*)$/);
+    if (!m) return `<b>${esc(t.todo)}</b>`;
+    const items = [...m[1].matchAll(/「([^」]+)」/g)].map((x) => x[1]);
+    return `<b>AI 介紹你時提到下面幾點，逐條確認</b><ul class="cons">${items.map((x) => `<li>${esc(x)}</li>`).join('')}</ul><p class="muted">是真的：在商品頁講清楚（例如為什麼值這個價）。不是真的：在商品頁寫出正確的資訊。</p>`;
+  };
   const prio = (p: string) => PRIORITY[p] ?? [p, 'lo'];
   const legend = `<p class="legend">${Object.values(PRIORITY).map(([l, c]) => `<span class="tag ${c}">${l}</span>`).join('')}<span class="muted">右邊標的是誰來做：文案（改網頁文字）、公關（聯絡媒體）、法規（確認廣告用語）</span></p>`;
   const todos = section('todos', '逐頁修改清單', '照網頁分，點頁名打開那一頁',
     legend +
       [...groups.entries()]
         .map(([url, ts]) => `<div class="pcard"><h3>${url === BRAND ? 'AI 講到的缺點（不限哪一頁）' : link(url, `${pageLabel(url, ts)} ↗`)}<small class="muted">${ts.length} 項</small></h3><ul class="todos">${ts
-          .map((t) => `<li><span class="tag ${prio(t.priority)[1]}">${prio(t.priority)[0]}</span><div><b>${esc(t.todo)}</b>${t.suggest ? `<p class="muted">建議標題：${esc(t.suggest)}</p>` : ''}</div>${roleChip(t.role)}</li>`)
+          .map((t) => `<li><span class="tag ${prio(t.priority)[1]}">${prio(t.priority)[0]}</span><div>${todoBody(t)}${t.suggest ? `<p class="muted">建議標題：${esc(t.suggest)}</p>` : ''}</div>${roleChip(t.role)}</li>`)
           .join('')}</ul></div>`)
         .join('') + mediaCard, SEC_ICON.todos, '#1f7a4d');
 
@@ -253,7 +260,7 @@ ul.ev{margin:6px 0;padding-left:18px;color:var(--ink3);font-size:14px}.check{bac
 .st{display:inline-block;border-radius:999px;padding:2px 10px;font-size:14px;font-weight:600}.st.y{background:#1f7a4d1a;color:var(--ok)}.st.n{background:#b8342c14;color:var(--fail)}.st.na{background:#eef0f4;color:var(--ink3)}
 ul.pills.col{flex-direction:column;align-items:flex-start;gap:6px;margin:0}.pill .rk{font-size:12px;color:var(--ink3);width:14px;text-align:right}.pill.kw{padding:4px 12px;background:#fff}.pill.self{border-color:var(--gold);background:#fcb4181f}.you{margin-left:6px;font-size:12px;background:var(--gold);border-radius:4px;padding:0 5px}
 .cards{margin-bottom:16px}.cards.two{grid-template-columns:repeat(2,minmax(0,1fr))}@media(max-width:720px){.cards.two{grid-template-columns:1fr}}.say{margin:2px 0 6px;color:var(--ink2);font-size:15px}.eng span:last-child{width:84px;text-align:right;white-space:nowrap}.card{background:var(--paper);border:0}
-ul.todos{list-style:none;margin:0;padding:0}ul.todos>li{display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:baseline;padding:8px 0;border-bottom:1px solid var(--line)}ul.todos>li:last-child{border:0}ul.todos p{margin:2px 0 0}
+ul.todos{list-style:none;margin:0;padding:0}ul.todos>li{display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:baseline;padding:8px 0;border-bottom:1px solid var(--line)}ul.todos>li:last-child{border:0}ul.todos p{margin:2px 0 0}ul.cons{margin:6px 0;padding-left:20px}ul.cons li{margin:3px 0}
 .tag{border-radius:999px;padding:1px 10px;font-size:13px;font-weight:700;justify-self:start;white-space:nowrap}.hi{background:#b8342c1a;color:var(--fail)}.mid{background:#96590a26;color:var(--warn)}.lo{background:#eef0f4;color:var(--ink2)}
 .vs .vrow{display:grid;grid-template-columns:150px 70px minmax(0,1fr);gap:10px;align-items:baseline;padding:9px 0;border-top:1px solid var(--line)}.vs .vrow:first-child{border:0}.item{font-weight:600}.me{font-weight:700}.y{color:var(--ok)}.n{color:var(--fail)}.them{display:flex;flex-wrap:wrap;gap:4px 14px}
 .fgrid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:14px;margin-bottom:14px}@media(max-width:760px){.fgrid{grid-template-columns:1fr}}
