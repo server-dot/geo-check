@@ -229,7 +229,8 @@ export async function buildGeoTracker(
         item: '網站引用率',
         hasData: all.length > 0,
         advice: '',
-        detail: all.length ? `引用來源有官網：一般題 ${pct(citedSelf(gen), gen.length)}${own.length ? `；問到品牌 ${pct(citedSelf(own), own.length)}` : ''}` : '—',
+        // 12-09 小積木：不要分一般題／品牌題，全部回答合在一起算一個數字
+        detail: all.length ? `引用來源有官網：${pct(citedSelf(all), all.length)}` : '—',
       },
       {
         item: '競爭品牌出現率',
