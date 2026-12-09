@@ -11,7 +11,11 @@ const link = (url: string, text: string) => (/^https?:\/\//.test(url) ? `<a href
 // 12-09 小積木：整份要跟「網友相關問題」一樣是圖示＋膠囊，不是純文字清單
 // 網站小圓標：網域第一個字母＋固定顏色（離線檔案不能去抓各站 favicon）
 const MARK_COLORS = ['#2a78d6', '#1f7a4d', '#6550d2', '#b8342c', '#8a5a12', '#0b6a94', '#d9669b', '#5f6a80'];
+// buildPlanHtml 開頭設定（同步產生，不會互相干擾）
+let FAVICONS: Record<string, string> = {};
 const domainMark = (domain: string, self = false) => {
+  const fav = FAVICONS[domain];
+  if (fav) return `<span class="mark fav${self ? ' me' : ''}"><img src="${fav}" alt="" width="18" height="18"></span>`;
   const name = domain.replace(/^(www|m|shop|tw|blog)\./, '');
   const color = self ? '#fcb418' : MARK_COLORS[[...name].reduce((a, c) => a + c.charCodeAt(0), 0) % MARK_COLORS.length];
   return `<span class="mark" style="width:22px;height:22px;background:${color};font-size:12px;${self ? 'color:#303c54' : ''}">${esc(name.slice(0, 1).toUpperCase())}</span>`;
@@ -109,7 +113,8 @@ const dirIcon = (title: string) => DIR_ICON.find(([re]) => re.test(title)) ?? ['
 
 const ENGINES = ['Perplexity', 'ChatGPT', 'Google AI'] as const;
 
-export function buildPlanHtml(plan: LinePlan, forum: PlanForumPost[], logos: ForumLogos = {}): string {
+export function buildPlanHtml(plan: LinePlan, forum: PlanForumPost[], logos: ForumLogos = {}, favicons: Record<string, string> = {}): string {
+  FAVICONS = favicons;
   const date = new Date(plan.checkedAt).toLocaleDateString('zh-TW');
   const kws = plan.keywords;
   const n = kws.length;
@@ -126,13 +131,13 @@ export function buildPlanHtml(plan: LinePlan, forum: PlanForumPost[], logos: For
   const asked = plan.asked ?? [];
   const askedNamed = asked.filter((q) => q.ai.some((a) => a.state === 'named')).length;
   const cards = `<div class="cards two">
-<div class="card"><span class="cap">問 AI 時，有提到你嗎？</span><b>${aiAny}<small> / ${n} 個詞</small></b><p class="say">客人拿這 ${n} 個詞去問 AI，有 ${aiAny} 個詞的回答提到你${aiAny ? `（${aiNamedKw.slice(0, 4).map(esc).join('、')}${aiNamedKw.length > 4 ? ' 等' : ''}）` : ''}。</p>${perEngine.map((x) => `<div class="eng"><span>${x.e}</span><span class="track"><i style="width:${(x.n / Math.max(1, n)) * 100}%"></i></span><span>${x.n} 個詞</span></div>`).join('')}${asked.length ? `<span class="muted">另外健檢時問過 ${asked.length} 題，有 ${askedNamed} 題推薦你</span>` : ''}</div>
-<div class="card"><span class="cap">搜 Google 時，第一頁有你嗎？</span><b>${onPage}<small> / ${n} 個詞</small></b><p class="say">客人在 Google 搜這 ${n} 個詞，你出現在第一頁的有 ${onPage} 個${ranked.length ? `：${ranked.map((k) => `${esc(k.keyword)}（第 ${k.rank} 名）`).join('、')}` : ''}。</p>${failedKw.length ? `<span class="muted">${failedKw.map(esc).join('、')}這次沒查到名次（查詢服務出錯，不代表不在第一頁）</span>` : ''}</div>
+<div class="card"><span class="cap">問 AI 時，有提到你嗎？</span><b>${aiAny}<small> / ${n} 個關鍵字</small></b><p class="say">客人拿這 ${n} 個關鍵字去問 AI，有 ${aiAny} 個關鍵字的回答提到你${aiAny ? `（${aiNamedKw.slice(0, 4).map(esc).join('、')}${aiNamedKw.length > 4 ? ' 等' : ''}）` : ''}。</p>${perEngine.map((x) => `<div class="eng"><span>${x.e}</span><span class="track"><i style="width:${(x.n / Math.max(1, n)) * 100}%"></i></span><span>${x.n} 個關鍵字</span></div>`).join('')}${asked.length ? `<span class="muted">另外健檢時問過 ${asked.length} 題，有 ${askedNamed} 題推薦你</span>` : ''}</div>
+<div class="card"><span class="cap">搜 Google 時，第一頁有你嗎？</span><b>${onPage}<small> / ${n} 個關鍵字</small></b><p class="say">客人在 Google 搜這 ${n} 個關鍵字，你出現在第一頁的有 ${onPage} 個${ranked.length ? `：${ranked.map((k) => `${esc(k.keyword)}（第 ${k.rank} 名）`).join('、')}` : ''}。</p>${failedKw.length ? `<span class="muted">${failedKw.map(esc).join('、')}這次沒查到名次（查詢服務出錯，不代表不在第一頁）</span>` : ''}</div>
 </div>`;
 
   // ② 目前戰況（原「現在的位置」）：Google 前幾名改成跟網友發問一樣的膠囊，前面放網站小圓標
   const aiCell = (state: keyof typeof AI_TEXT) => `<td class="nowrap"><span class="st ${state === 'named' ? 'y' : state === 'not' ? 'n' : 'na'}">${AI_TEXT[state]}</span></td>`;
-  const pos = section('position', 'AI 搜尋能見度', `客人問 AI、搜 Google 這 ${n} 個詞時，有沒有出現你`,
+  const pos = section('position', 'AI 搜尋能見度', `客人問 AI、搜 Google 這 ${n} 個關鍵字時，有沒有出現你`,
     `${cards}<table><thead><tr><th>關鍵字</th><th>Google 名次</th><th>Google 排在前面的（點了看原文）</th>${ENGINES.map((e) => `<th>${e}</th>`).join('')}</tr></thead><tbody>${kws
       .map((k) => `<tr><td class="b">${esc(k.keyword)}</td><td class="nowrap"><span class="st ${typeof k.rank === 'number' ? 'y' : k.rank === 'failed' ? 'na' : 'n'}">${rankText(k.rank)}</span></td><td class="tops">${topsHtml(k.top)}</td>${k.ai.map((a) => aiCell(a.state)).join('')}</tr>`)
       .join('')}${askedHtml(plan.asked ?? [])}</tbody></table>`, SEC_ICON.position, '#2a78d6');
@@ -211,7 +216,7 @@ h3{font-size:16px;margin:18px 0 6px}a{color:var(--ink);text-decoration:underline
 .meter,.track{display:block;height:10px;background:#eef0f4;border-radius:5px;overflow:hidden;flex:1}.meter i,.track i{display:block;height:100%;background:var(--gold);border-radius:5px}
 .eng{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--ink2)}.eng span:first-child{width:78px}
 .ring{width:60px;height:60px;border-radius:50%;display:flex;align-items:center;justify-content:center}
-.b{font-weight:600}td.sub{background:var(--inset,#f1efe6);color:var(--ink2);font-size:14px;font-weight:600}.nowrap{white-space:nowrap}.tops{min-width:300px}#position td.b{min-width:7em}.tops ol{margin:0;padding-left:20px}.tops li{margin:2px 0}.tops a{color:var(--ink)}
+.b{font-weight:600}td.sub{background:var(--inset,#f1efe6);color:var(--ink2);font-size:14px;font-weight:600}.nowrap{white-space:nowrap}.tops{min-width:300px}#position td.b{white-space:nowrap}.tops ol{margin:0;padding-left:20px}.tops li{margin:2px 0}.tops a{color:var(--ink)}
 table{width:100%;border-collapse:collapse;font-size:15px}th{text-align:left;font-weight:500;color:var(--ink3);font-size:14px;padding:6px 10px;border-bottom:1px solid var(--line)}td{padding:8px 10px;border-top:1px solid var(--line);vertical-align:top}
 ol.dirs{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}@media(max-width:760px){ol.dirs{grid-template-columns:1fr}}
 .dcard{background:var(--paper);border-radius:12px;border-top:4px solid;padding:16px}.dhead{display:flex;gap:12px;align-items:center;margin-bottom:8px}.dhead b{display:block;font-size:17px;line-height:1.4}.dn{font-size:13px;font-weight:700}.dcard p{margin:6px 0;color:var(--ink2)}
@@ -221,7 +226,7 @@ ul.ev{margin:6px 0;padding-left:18px;color:var(--ink3);font-size:14px}.check{bac
 .legend{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0}.role{display:inline-flex;align-items:center;gap:4px;font-size:13px;color:var(--ink2);background:#eef0f4;border-radius:999px;padding:1px 9px}
 .st{display:inline-block;border-radius:999px;padding:2px 10px;font-size:14px;font-weight:600}.st.y{background:#1f7a4d1a;color:var(--ok)}.st.n{background:#b8342c14;color:var(--fail)}.st.na{background:#eef0f4;color:var(--ink3)}
 ul.pills.col{flex-direction:column;align-items:flex-start;gap:6px;margin:0}.pill .rk{font-size:12px;color:var(--ink3);width:14px;text-align:right}.pill.kw{padding:4px 12px;background:#fff}.pill.self{border-color:var(--gold);background:#fcb4181f}.you{margin-left:6px;font-size:12px;background:var(--gold);border-radius:4px;padding:0 5px}
-.cards{margin-bottom:16px}.cards.two{grid-template-columns:repeat(2,minmax(0,1fr))}@media(max-width:720px){.cards.two{grid-template-columns:1fr}}.say{margin:2px 0 6px;color:var(--ink2);font-size:15px}.eng span:last-child{width:52px;text-align:right}.card{background:var(--paper);border:0}
+.cards{margin-bottom:16px}.cards.two{grid-template-columns:repeat(2,minmax(0,1fr))}@media(max-width:720px){.cards.two{grid-template-columns:1fr}}.say{margin:2px 0 6px;color:var(--ink2);font-size:15px}.eng span:last-child{width:84px;text-align:right;white-space:nowrap}.card{background:var(--paper);border:0}
 ul.todos{list-style:none;margin:0;padding:0}ul.todos li{display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:baseline;padding:8px 0;border-bottom:1px solid var(--line)}ul.todos li:last-child{border:0}ul.todos p{margin:2px 0 0}
 .tag{border-radius:999px;padding:1px 10px;font-size:13px;font-weight:700;justify-self:start;white-space:nowrap}.hi{background:#b8342c1a;color:var(--fail)}.mid{background:#96590a26;color:var(--warn)}.lo{background:#eef0f4;color:var(--ink2)}
 .vs .vrow{display:grid;grid-template-columns:150px 70px minmax(0,1fr);gap:10px;align-items:baseline;padding:9px 0;border-top:1px solid var(--line)}.vs .vrow:first-child{border:0}.item{font-weight:600}.me{font-weight:700}.y{color:var(--ok)}.n{color:var(--fail)}.them{display:flex;flex-wrap:wrap;gap:4px 14px}
@@ -230,7 +235,7 @@ ul.todos{list-style:none;margin:0;padding:0}ul.todos li{display:grid;grid-templa
 .kind{background:var(--paper);border-radius:12px;padding:12px 8px;display:flex;flex-direction:column;align-items:center;text-align:center;font-size:14px;font-weight:600}.kind b{font-size:22px;line-height:1.3}.kind small{font-size:13px;font-weight:400;color:var(--ink3)}
 .kind .ring{width:64px;height:64px;margin-bottom:6px}
 ul.bars{list-style:none;margin:10px 0 0;padding:0}ul.bars li{display:flex;align-items:center;gap:10px;padding:5px 0}.sn{width:76px;flex:none;font-size:15px}.bar{flex:1;height:14px}.bar i{display:block;height:100%;border-radius:4px}ul.bars b{width:44px;text-align:right;font-size:15px}
-.mark{display:inline-flex;flex:none;align-items:center;justify-content:center;overflow:hidden;border-radius:50%;color:#fff;font-weight:700}.mark img{display:block}
+.mark{display:inline-flex;flex:none;align-items:center;justify-content:center;overflow:hidden;border-radius:50%;color:#fff;font-weight:700}.mark img{display:block}.mark.fav{width:24px;height:24px;background:#fff;border:1px solid var(--line)}.mark.fav.me{border-color:var(--gold)}
 .fsite{display:flex;gap:14px;border-top:1px solid var(--line);padding:14px 0}.fsite small{font-weight:400}
 ul.pills{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:8px}.pill{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line);background:var(--paper);border-radius:999px;padding:5px 14px 5px 6px;font-size:15px;text-decoration:none;color:var(--ink)}.pill:hover{border-color:var(--goldInk)}
 .fadv{background:var(--paper);border-radius:12px;padding:14px 16px;margin-bottom:14px}.fadv ol{margin:8px 0 0;padding-left:22px}.fadv>ol>li{padding:8px 0;border-top:1px solid var(--line)}.fadv>ol>li:first-child{border:0}.fadv p{margin:2px 0 0;color:var(--ink2);font-size:15px}

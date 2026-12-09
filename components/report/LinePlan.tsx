@@ -360,7 +360,7 @@ export function LinePlan({ jobId }: { jobId: string }) {
             <TodoGroups plan={plan} />
           </Section>
 
-          <Section title="AI 搜尋能見度" note="客人問 AI、搜 Google 這幾個詞時，有沒有出現你">
+          <Section title="AI 搜尋能見度" note="客人問 AI、搜 Google 這幾個關鍵字時，有沒有出現你">
             <div className="-mx-5 overflow-x-auto">
               <table className="w-full min-w-[720px] text-[15px]">
                 <thead className="text-left text-[14px] text-ink3">

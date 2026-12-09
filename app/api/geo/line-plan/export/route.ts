@@ -5,6 +5,7 @@ import { ACCESS_ERROR, loadAdminReport } from '@/lib/report-access';
 import { cleanPlan } from '@/lib/line-plan';
 import { buildDirections } from '@/lib/line-plan-directions';
 import { buildPlanWorkbook } from '@/lib/line-plan-excel';
+import { fetchFavicons } from '@/lib/favicons';
 import { buildPlanHtml, type ForumLogos } from '@/lib/line-plan-html';
 import { FORUM_SITES, askedRows, planForum } from '@/lib/line-plan-view';
 
@@ -31,7 +32,7 @@ export async function GET(req: NextRequest) {
   const name = `${plan.brand}_作戰清單_${plan.checkedAt.slice(0, 10)}`;
   const disp = (ext: string) => `attachment; filename="plan.${ext}"; filename*=UTF-8''${encodeURIComponent(`${name}.${ext}`)}`;
   if (req.nextUrl.searchParams.get('format') === 'html')
-    return new NextResponse(buildPlanHtml(plan, forum, await forumLogos()), { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Content-Disposition': disp('html'), 'Cache-Control': 'no-store' } });
+    return new NextResponse(buildPlanHtml(plan, forum, await forumLogos(), await fetchFavicons(plan.keywords.flatMap((k) => k.top.map((t) => t.domain)))), { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Content-Disposition': disp('html'), 'Cache-Control': 'no-store' } });
   const buf = await buildPlanWorkbook(plan, forum);
   return new NextResponse(new Uint8Array(buf), { headers: { 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': disp('xlsx'), 'Cache-Control': 'no-store' } });
 }
