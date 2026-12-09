@@ -2076,11 +2076,9 @@ export default function HomeClient({
                 {/* Link 到同一個 / 只換網址、報告還留在畫面上 → 用 <a> 整頁重載 */}
                 {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
                 <a href="/" className="report-shell-logo flex items-center gap-2.5">
-                  {/* 積木行銷橫式 logo 的字是黑的，深色側欄放白底 */}
-                  <span className="rounded-md bg-white px-2 py-1">
-                    {/* eslint-disable-next-line @next/next/no-img-element -- 固定素材 */}
-                    <img src="/stack-logo-horizontal.png" alt="積木行銷" className="h-[22px] w-[88px] object-contain" />
-                  </span>
+                  {/* 深色側欄用白字版 logo（透明底） */}
+                  {/* eslint-disable-next-line @next/next/no-img-element -- 固定素材 */}
+                  <img src="/stack-logo-horizontal-white.png" alt="積木行銷" className="h-[24px] w-[96px] object-contain" />
                   <span className="text-[16px] font-bold text-paper">GEO 健檢</span>
                 </a>
                 {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
