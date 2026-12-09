@@ -57,6 +57,19 @@ const shortName = (n: string) => {
   return s.length > 8 && head.length >= 2 && (/[\u4e00-\u9fff]/.test(head) || head.length >= 4) ? head : s;
 };
 
+// 12-09 小積木：「都是日常清潔啊要這維度幹嘛」→ 定位分數分不出誰是誰（七成以上的家同一個分數）時，
+// 縱軸改畫購物搜尋看得到的通路數（建圖時已經算好放在 dims[1]），每一家都要有通路數才換
+function flatStanceToChannel(m: RivalMapLike): RivalMapLike {
+  if (m.y.kind !== "stance") return m;
+  const all = [m.self, ...m.points];
+  const count = new Map<number, number>();
+  for (const p of all) count.set(p.y, (count.get(p.y) ?? 0) + 1);
+  if (Math.max(...count.values()) < all.length * 0.7) return m;
+  if (!all.every((p) => p.dims?.[1])) return m;
+  const y = (p: (typeof all)[number]) => p.dims![1]!.v;
+  return { ...m, y: { low: "通路少", high: "通路多", kind: "channel" }, self: { ...m.self, y: y(m.self) }, points: m.points.map((p) => ({ ...p, y: y(p) })) };
+}
+
 // 12-09 Relove 私密清潔：縱軸大家都在 -1.8～-1.4（都是日常清潔），全擠在最底下一排、上面四分之三空白、名字疊成一團。
 // 某一軸的點分得很窄時，以點的中間為中心放大到圖中間（比例、順序不變；至少保留 ±0.8 的範圍，不把小差距放大成兩個極端），
 // 這時中線已經不是「0」，不畫那條中線。
@@ -82,7 +95,7 @@ function fitAxes(m: RivalMapLike): FittedMap {
 // 改成照順序平均攤開：每個軸上把出現過的分數由小到大排，等距放；順序不變、同分的還是同一個位置。
 // 圖上看的是「各家互相比誰比較偏哪邊」，不是絕對分數。
 function spreadOut(m: RivalMapLike): RivalMapLike {
-  if ((m.v ?? 0) >= 3) return fitAxes(m); // 新做法是實際數字換算的位置，比例不變，只把擠在一角的放大到圖中間
+  if ((m.v ?? 0) >= 3) return fitAxes(flatStanceToChannel(m)); // 新做法是實際數字換算的位置，比例不變，只把擠在一角的放大到圖中間
   const rank = (vs: number[]) => {
     const u = [...new Set(vs)].sort((a, b) => a - b);
     return (v: number) => (u.length < 2 ? 0 : -1.6 + (3.2 * u.indexOf(v)) / (u.length - 1));
