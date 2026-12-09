@@ -157,7 +157,8 @@ export function buildPlanHtml(plan: LinePlan, forum: PlanForumPost[], logos: For
   const names = new Map(plan.pageWords.filter((w) => w.currentTitle).map((w) => [w.url, pageName({ title: w.currentTitle, url: w.url })]));
   const groups = new Map<string, LinePlan['todos']>();
   // 「https://x.com」跟「https://x.com/」是同一頁
-  for (const t of plan.todos) {
+  // 12-09 小積木：媒體那條是一串網域（還重複）看不懂 → 抽出來另做一張卡
+  for (const t of plan.todos.filter((x) => x.category !== '媒體曝光')) {
     const k = t.url.replace(/\/+$/, '');
     groups.set(k, [...(groups.get(k) ?? []), t]);
   }
@@ -177,25 +178,34 @@ export function buildPlanHtml(plan: LinePlan, forum: PlanForumPost[], logos: For
     }
   };
   const pageLabel = (url: string, ts: LinePlan['todos']) => names.get(url) ?? (otherSite(url) ? `外部媒體（${otherSite(url)}）` : pagePath(url) === '首頁' ? '首頁' : ts[0]?.line && ts[0].line !== '全部' ? `${ts[0].line}的頁` : pagePath(url));
-  // 12-09 小積木：頁卡的空白文件圖示「沒 icon」→ 放那個網站的小 Logo（自己的頁就是自家 Logo）
-  const pageIcon = (url: string) => {
-    let host = '';
-    try {
-      host = new URL(url).hostname;
-    } catch {}
-    const fav = FAVICONS[host] ?? FAVICONS[host.replace(/^www\./, '')] ?? FAVICONS[`www.${host}`];
-    return fav ? `<span class="mark fav big"><img src="${fav}" alt="" width="22" height="22"></span>` : `<span class="ring xs"><svg viewBox="0 0 48 48" width="20" height="20" aria-hidden="true"><path d="M12 6h17l7 7v29H12zM29 6v7h7" ${ST}/></svg></span>`;
-  };
-  const prio = (p: string) => PRIORITY[p] ?? [p, 'lo'];
   const roleChip = (r: string) => `<span class="role">${ROLE_ICON[r] ? `<svg viewBox="0 0 48 48" width="16" height="16" aria-hidden="true">${ROLE_ICON[r]}</svg>` : ''}${esc(r)}</span>`;
+  // 寫過對手、還沒寫你的媒體／部落客文章：每篇一顆膠囊（網站小 Logo＋寫了誰），點了開那篇
+  const mediaTodo = plan.todos.find((t) => t.category === '媒體曝光');
+  // 同一個網站寫好幾篇的合成一顆（寫了誰合併），點了開第一篇
+  const mediaGap = mediaTodo
+    ? [...plan.media
+        .filter((m) => m.type === '媒體文章' && !m.mentions.split('、').includes(plan.brand))
+        .reduce((acc, m) => {
+          const cur = acc.get(m.site);
+          acc.set(m.site, cur ? { ...cur, mentions: [...new Set([...cur.mentions.split('、'), ...m.mentions.split('、')])].join('、') } : m);
+          return acc;
+        }, new Map<string, (typeof plan.media)[number]>())
+        .values()].slice(0, 8)
+    : [];
+  const mediaCard = mediaGap.length
+    ? `<div class="pcard"><h3>可以聯絡的部落客、媒體<small class="muted">${mediaGap.length} 個網站</small></h3><ul class="todos"><li><span class="tag ${(PRIORITY[mediaTodo!.priority] ?? ['', 'lo'])[1]}">${(PRIORITY[mediaTodo!.priority] ?? [mediaTodo!.priority])[0]}</span><div><b>這些網站寫了對手、還沒寫到你。可以聯絡作者，談投稿、寄試用或邀請評測。</b><ul class="pills">${mediaGap
+        .map((m) => `<li><a class="pill" href="${esc(m.url)}" target="_blank" rel="noopener noreferrer">${domainMark(m.site)}<span>${esc(m.site.replace(/^www\./, ''))}</span><span class="chip line">寫了 ${esc(m.mentions)}</span><span class="muted" aria-hidden="true">↗</span></a></li>`)
+        .join('')}</ul></div>${roleChip(mediaTodo!.role)}</li></ul></div>`
+    : '';
+  const prio = (p: string) => PRIORITY[p] ?? [p, 'lo'];
   const legend = `<p class="legend">${Object.values(PRIORITY).map(([l, c]) => `<span class="tag ${c}">${l}</span>`).join('')}<span class="muted">右邊標的是誰來做：文案（改網頁文字）、公關（對外聯絡媒體）</span></p>`;
   const todos = section('todos', '逐頁修改清單', '照網頁分，點頁名打開那一頁',
     legend +
       [...groups.entries()]
-        .map(([url, ts]) => `<div class="pcard"><h3>${pageIcon(url)}${link(url, `${pageLabel(url, ts)} ↗`)}<small class="muted">${ts.length} 項</small></h3><ul class="todos">${ts
+        .map(([url, ts]) => `<div class="pcard"><h3>${link(url, `${pageLabel(url, ts)} ↗`)}<small class="muted">${ts.length} 項</small></h3><ul class="todos">${ts
           .map((t) => `<li><span class="tag ${prio(t.priority)[1]}">${prio(t.priority)[0]}</span><div><b>${esc(t.todo)}</b>${t.suggest ? `<p class="muted">建議標題：${esc(t.suggest)}</p>` : ''}</div>${roleChip(t.role)}</li>`)
           .join('')}</ul></div>`)
-        .join(''), SEC_ICON.todos, '#1f7a4d');
+        .join('') + mediaCard, SEC_ICON.todos, '#1f7a4d');
 
   const forumSec = section('forum', '網友在問什麼', '網友在 PTT、Dcard 等論壇問過、跟你產品有關的問題；點標題看原文', planForumHtml(forum, logos, forumAdvice(forum, plan.brand, [...new Set(kws.map((k) => k.line))])), SEC_ICON.forum, '#6550d2');
 
@@ -236,7 +246,7 @@ ul.ev{margin:6px 0;padding-left:18px;color:var(--ink3);font-size:14px}.check{bac
 .st{display:inline-block;border-radius:999px;padding:2px 10px;font-size:14px;font-weight:600}.st.y{background:#1f7a4d1a;color:var(--ok)}.st.n{background:#b8342c14;color:var(--fail)}.st.na{background:#eef0f4;color:var(--ink3)}
 ul.pills.col{flex-direction:column;align-items:flex-start;gap:6px;margin:0}.pill .rk{font-size:12px;color:var(--ink3);width:14px;text-align:right}.pill.kw{padding:4px 12px;background:#fff}.pill.self{border-color:var(--gold);background:#fcb4181f}.you{margin-left:6px;font-size:12px;background:var(--gold);border-radius:4px;padding:0 5px}
 .cards{margin-bottom:16px}.cards.two{grid-template-columns:repeat(2,minmax(0,1fr))}@media(max-width:720px){.cards.two{grid-template-columns:1fr}}.say{margin:2px 0 6px;color:var(--ink2);font-size:15px}.eng span:last-child{width:84px;text-align:right;white-space:nowrap}.card{background:var(--paper);border:0}
-ul.todos{list-style:none;margin:0;padding:0}ul.todos li{display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:baseline;padding:8px 0;border-bottom:1px solid var(--line)}ul.todos li:last-child{border:0}ul.todos p{margin:2px 0 0}
+ul.todos{list-style:none;margin:0;padding:0}ul.todos>li{display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:baseline;padding:8px 0;border-bottom:1px solid var(--line)}ul.todos>li:last-child{border:0}ul.todos p{margin:2px 0 0}
 .tag{border-radius:999px;padding:1px 10px;font-size:13px;font-weight:700;justify-self:start;white-space:nowrap}.hi{background:#b8342c1a;color:var(--fail)}.mid{background:#96590a26;color:var(--warn)}.lo{background:#eef0f4;color:var(--ink2)}
 .vs .vrow{display:grid;grid-template-columns:150px 70px minmax(0,1fr);gap:10px;align-items:baseline;padding:9px 0;border-top:1px solid var(--line)}.vs .vrow:first-child{border:0}.item{font-weight:600}.me{font-weight:700}.y{color:var(--ok)}.n{color:var(--fail)}.them{display:flex;flex-wrap:wrap;gap:4px 14px}
 .fgrid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:14px;margin-bottom:14px}@media(max-width:760px){.fgrid{grid-template-columns:1fr}}
