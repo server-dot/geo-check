@@ -113,7 +113,7 @@ const dirIcon = (title: string) => DIR_ICON.find(([re]) => re.test(title)) ?? ['
 
 const ENGINES = ['Perplexity', 'ChatGPT', 'Google AI'] as const;
 
-export function buildPlanHtml(plan: LinePlan, forum: PlanForumPost[], logos: ForumLogos = {}, favicons: Record<string, string> = {}): string {
+export function buildPlanHtml(plan: LinePlan, forum: PlanForumPost[], logos: ForumLogos = {}, favicons: Record<string, string> = {}, pageTitles: Record<string, string> = {}): string {
   FAVICONS = favicons;
   const date = new Date(plan.checkedAt).toLocaleDateString('zh-TW');
   const kws = plan.keywords;
@@ -155,6 +155,8 @@ export function buildPlanHtml(plan: LinePlan, forum: PlanForumPost[], logos: For
 
   // ③ 逐頁修改清單（原「改善細項」）
   const names = new Map(plan.pageWords.filter((w) => w.currentTitle).map((w) => [w.url, pageName({ title: w.currentTitle, url: w.url })]));
+  // 下載時另外抓到的頁名（存檔沒標題的頁）
+  for (const [u, t] of Object.entries(pageTitles)) if (!names.has(u.replace(/\/+$/, ''))) names.set(u.replace(/\/+$/, ''), pageName({ title: t, url: u }));
   const groups = new Map<string, LinePlan['todos']>();
   // 「https://x.com」跟「https://x.com/」是同一頁
   // 12-09 小積木：媒體那條是一串網域（還重複）看不懂 → 抽出來另做一張卡
