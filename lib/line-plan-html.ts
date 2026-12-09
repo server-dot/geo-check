@@ -158,8 +158,15 @@ export function buildPlanHtml(plan: LinePlan, forum: PlanForumPost[], logos: For
   const groups = new Map<string, LinePlan['todos']>();
   // 「https://x.com」跟「https://x.com/」是同一頁
   // 12-09 小積木：媒體那條是一串網域（還重複）看不懂 → 抽出來另做一張卡
-  for (const t of plan.todos.filter((x) => x.category !== '媒體曝光')) {
-    const k = t.url.replace(/\/+$/, '');
+  // 舊報告的「確認『…』是不是事實」是一條一條存的 → 顯示時收成一條（新產生的已經是一條）
+  const oldNeg = plan.todos.filter((t) => t.category === '宣稱與口碑' && /^確認「.+」是不是事實/.test(t.todo));
+  const merged: LinePlan['todos'] = oldNeg.length > 1
+    ? [...plan.todos.filter((t) => !oldNeg.includes(t)), { ...oldNeg[0], todo: `AI 介紹你時提到這些缺點：${oldNeg.map((t) => `「${t.todo.match(/^確認「(.+)」是不是事實/)![1]}」`).join('')}。逐條確認：是真的，就在商品頁講清楚（例如為什麼值這個價）；不是真的，就在商品頁寫出正確的資訊` }]
+    : plan.todos;
+  const BRAND = '__brand';
+  for (const t of merged.filter((x) => x.category !== '媒體曝光')) {
+    // 品牌整體的（AI 講的缺點）不是哪一頁的事，不要掛在首頁底下
+    const k = t.line === '品牌整體' ? BRAND : t.url.replace(/\/+$/, '');
     groups.set(k, [...(groups.get(k) ?? []), t]);
   }
   // 讀不到標題的頁（91APP 的頁面靠網頁程式畫）：用產品線名稱叫它，不要只秀一串數字
@@ -198,11 +205,11 @@ export function buildPlanHtml(plan: LinePlan, forum: PlanForumPost[], logos: For
         .join('')}</ul></div>${roleChip(mediaTodo!.role)}</li></ul></div>`
     : '';
   const prio = (p: string) => PRIORITY[p] ?? [p, 'lo'];
-  const legend = `<p class="legend">${Object.values(PRIORITY).map(([l, c]) => `<span class="tag ${c}">${l}</span>`).join('')}<span class="muted">右邊標的是誰來做：文案（改網頁文字）、公關（對外聯絡媒體）</span></p>`;
+  const legend = `<p class="legend">${Object.values(PRIORITY).map(([l, c]) => `<span class="tag ${c}">${l}</span>`).join('')}<span class="muted">右邊標的是誰來做：文案（改網頁文字）、公關（聯絡媒體）、法規（確認廣告用語）</span></p>`;
   const todos = section('todos', '逐頁修改清單', '照網頁分，點頁名打開那一頁',
     legend +
       [...groups.entries()]
-        .map(([url, ts]) => `<div class="pcard"><h3>${link(url, `${pageLabel(url, ts)} ↗`)}<small class="muted">${ts.length} 項</small></h3><ul class="todos">${ts
+        .map(([url, ts]) => `<div class="pcard"><h3>${url === BRAND ? 'AI 講到的缺點（不限哪一頁）' : link(url, `${pageLabel(url, ts)} ↗`)}<small class="muted">${ts.length} 項</small></h3><ul class="todos">${ts
           .map((t) => `<li><span class="tag ${prio(t.priority)[1]}">${prio(t.priority)[0]}</span><div><b>${esc(t.todo)}</b>${t.suggest ? `<p class="muted">建議標題：${esc(t.suggest)}</p>` : ''}</div>${roleChip(t.role)}</li>`)
           .join('')}</ul></div>`)
         .join('') + mediaCard, SEC_ICON.todos, '#1f7a4d');

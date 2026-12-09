@@ -147,6 +147,7 @@ ${links.map((l, i) => `[${i}] ${l.text} ${decodeURIComponent(new URL(l.url).path
 - 每條線 5 個 keywords。keyword 是客人會搜的字（2～12 字，不要品牌名，不要商品暱稱），要把商品暱稱換成大家的說法（潔顏露→洗面乳）。越多人會搜、越會拿來挑商品的排越前面；這些頁沒有在賣的東西不要寫。
 - 如果這個網站賣的是服務（接案、顧問、代操、課程），keyword 要用客人「找人做」時的說法（外包、顧問、公司、課程、費用、推薦），不要只寫技術名詞（「AI 網站開發」搜到的是 AI 架站工具，不是找人做的）。
 - words 是 keyword 拆出來、客人講的 1～2 個通用詞，不能是商品暱稱或品牌用語（例如 keyword「去黑頭洗面乳」→ words ["洗面乳","黑頭"]）。
+- words 要是商品頁本來就該寫到的東西（品項、成分、功效、適合誰），不能是搜尋時的口氣或動作（推薦、比較、評價、價格、怎麼選、哪裡買、補充、排行）；keyword「乳清蛋白推薦」→ words ["乳清蛋白"]。這些詞會拿去檢查商品頁標題，「推薦」放進商品標題沒有意義。
 
 只回傳 JSON：{"lines":[{"name":"…","pages":[0],"keywords":[{"keyword":"…","words":["…"]}]}]}`;
   try {
@@ -243,21 +244,20 @@ export function ruleTodos(args: {
     const cand = pick.pages.map((u) => byUrl.get(pathKey(u))).filter((p): p is PageRead => !!p?.readable);
     if (cand.length === 0) continue;
     const page = bestPage(cand, pick.words);
-    // 字尾是商品種類（乳霜、精華），標題沒寫就可能賣的是別種，不能硬改
-    const isKind = (ws: string[], k: string) => ws.filter((w) => k.endsWith(w)).map((w) => `先確認這頁賣的算不算「${w}」，不算就換別頁負責；算的話，`)[0] ?? '';
+    // 12-09 小積木：「先確認這頁賣的算不算『推薦』，不算就換別頁負責」客戶看不懂 → 拿掉，一句講要加什麼、加在哪
     const none = pick.words.filter((w) => has(page, 'title', w) === 'no' && has(page, 'h1', w) === 'no' && has(page, 'text', w) === 'no');
     const noTitle = pick.words.filter((w) => !none.includes(w) && has(page, 'title', w) === 'no');
     if (none.length > 0)
-      out.push({ priority: '高', line: pick.line, keyword: pick.keyword, category: '頁面文字', url: page.url, now: `整頁文字找不到「${none.join('」「')}」`, todo: `${isKind(none, pick.keyword)}標題、第一段和問答加入「${none.join('」「')}」，商品名保留`, suggest: '', basis: `現在的標題：「${page.title}」（圖片裡的字不算）`, effort: '低', role: '文案', accept: `標題和內文有「${none[0]}」` });
+      out.push({ priority: '高', line: pick.line, keyword: pick.keyword, category: '頁面文字', url: page.url, now: `整頁文字找不到「${none.join('」「')}」`, todo: `客人搜「${pick.keyword}」，這頁整頁沒寫到「${none.join('」「')}」：標題、第一段或問答裡加上，商品名不用改`, suggest: '', basis: `現在的標題：「${page.title}」（圖片裡的字不算）`, effort: '低', role: '文案', accept: `標題和內文有「${none[0]}」` });
     else if (noTitle.length > 0)
-      out.push({ priority: '中', line: pick.line, keyword: pick.keyword, category: '頁面文字', url: page.url, now: `內文有、標題沒有「${noTitle.join('」「')}」`, todo: `${isKind(noTitle, pick.keyword)}標題前面放「${noTitle[0]}」`, suggest: '', basis: `現在的標題：「${page.title}」`, effort: '低', role: '文案', accept: `標題有「${noTitle[0]}」` });
+      out.push({ priority: '中', line: pick.line, keyword: pick.keyword, category: '頁面文字', url: page.url, now: `內文有、標題沒有「${noTitle.join('」「')}」`, todo: `客人搜「${pick.keyword}」，這頁內文有寫「${noTitle[0]}」但標題沒有：標題也加上「${noTitle[0]}」`, suggest: '', basis: `現在的標題：「${page.title}」`, effort: '低', role: '文案', accept: `標題有「${noTitle[0]}」` });
   }
   const thin = pages.filter((p) => p.readable && p.headings.length === 0);
   if (thin.length > 0)
-    out.push({ priority: '中', line: '全部', keyword: '—', category: '頁面文字', url: thin[0].url, now: `${thin.length} 頁沒有段落小標`, todo: '每頁加三段：適合誰、怎麼選、常見問題', suggest: '', basis: thin.slice(0, 6).map((p) => shortUrl(p.url)).join('、'), effort: '中', role: '文案', accept: '每頁至少 3 個小標' });
+    out.push({ priority: '中', line: '全部', keyword: '—', category: '頁面文字', url: thin[0].url, now: `${thin.length} 頁沒有段落小標`, todo: `這頁${thin.length > 1 ? `和另外 ${thin.length - 1} 頁` : ''}沒有段落小標：加三段小標「適合誰」「怎麼選」「常見問題」`, suggest: '', basis: thin.slice(0, 6).map((p) => shortUrl(p.url)).join('、'), effort: '中', role: '文案', accept: '每頁至少 3 個小標' });
   const noFaq = pages.filter((p) => p.readable && !p.hasFaq);
   if (noFaq.length > 0)
-    out.push({ priority: '中', line: '全部', keyword: '—', category: '內容缺口', url: noFaq[0].url, now: `${noFaq.length} 頁沒讀到問答`, todo: '補 3～5 題客人真的會問的問答', suggest: '', basis: noFaq.slice(0, 6).map((p) => shortUrl(p.url)).join('、'), effort: '中', role: '文案', accept: '頁面看得到問答' });
+    out.push({ priority: '中', line: '全部', keyword: '—', category: '內容缺口', url: noFaq[0].url, now: `${noFaq.length} 頁沒讀到問答`, todo: `這頁${noFaq.length > 1 ? `和另外 ${noFaq.length - 1} 頁` : ''}沒有問答：補 3～5 題客人真的會問的問題`, suggest: '', basis: noFaq.slice(0, 6).map((p) => shortUrl(p.url)).join('、'), effort: '中', role: '文案', accept: '頁面看得到問答' });
   // 簡介開頭一模一樣
   const heads = new Map<string, PageRead[]>();
   for (const p of pages) if (p.readable && p.description.length >= 24) heads.set(p.description.slice(0, 20), [...(heads.get(p.description.slice(0, 20)) ?? []), p]);
@@ -564,8 +564,10 @@ export async function runLinePlan(origin: string, brand: string, input: LinePlan
     const who = row.cells.flatMap((c, i) => (/^(0\/|讀不到|選單沒看到)/.test(c.text) ? [] : [`${rivalSites[i].name}：${c.text}`]));
     todos.push({ priority: '中', line: '全部', keyword: '—', category: '頁面文字', url: lack?.url ?? origin, now: `${row.item}：你 ${row.self}`, todo: `補上「${row.item}」（多數讀得到的同業比你完整）`, suggest: '', basis: who.slice(0, 4).join('；'), effort: '中', role: /標記|評價資料/.test(row.item) ? '工程' : '文案', accept: '選定的商品頁都有' });
   }
-  for (const t of (analysis?.sentiment?.themes ?? []).filter((x) => x.polarity === 'negative').slice(0, 5))
-    todos.push({ priority: '低', line: '品牌整體', keyword: '—', category: '宣稱與口碑', url: origin, now: `AI 講到的負面（不一定是這幾條線）：${t.theme}`, todo: `確認「${t.theme}」是不是事實，是就在商品頁正面說明`, suggest: '', basis: `${t.quoteEngine}：「${t.quote}」`, effort: '中', role: '文案', accept: '有結論並更新頁面' });
+  // 12-09 小積木：五條「確認『…』是不是事實」看不懂 → 收成一條，講是 AI 說的、要怎麼處理
+  const neg = (analysis?.sentiment?.themes ?? []).filter((x) => x.polarity === 'negative').slice(0, 5);
+  if (neg.length)
+    todos.push({ priority: '低', line: '品牌整體', keyword: '—', category: '宣稱與口碑', url: origin, now: `AI 講到的缺點：${neg.map((t) => t.theme).join('、')}`, todo: `AI 介紹你時提到這些缺點：${neg.map((t) => `「${t.theme}」`).join('')}。逐條確認：是真的，就在商品頁講清楚（例如為什麼值這個價）；不是真的，就在商品頁寫出正確的資訊`, suggest: '', basis: neg.map((t) => `${t.quoteEngine}：「${t.quote}」`).join('；'), effort: '中', role: '文案', accept: '每條有結論並更新頁面' });
   const gap = media.filter((m) => !m.mentions.split('、').includes(brand) && m.type === '媒體文章').slice(0, 8);
   if (gap.length > 0)
     todos.push({ priority: '中', line: '全部', keyword: '—', category: '媒體曝光', url: gap[0].url, now: `搜得到 ${gap.length} 個媒體頁的標題提到對手、沒提到你`, todo: `逐一評估投稿或受訪：${gap.map((m) => m.site).join('、')}`, suggest: '', basis: gap.map((m) => `${m.site}（${m.mentions}）`).join('、'), effort: '高', role: '公關', accept: '每家有聯絡結果' });
