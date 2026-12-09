@@ -116,23 +116,23 @@ export function buildPlanHtml(plan: LinePlan, forum: PlanForumPost[], logos: For
 
   // ① 三張大數字卡
   const onPage = kws.filter((k) => typeof k.rank === 'number').length;
-  const gFailed = kws.filter((k) => k.rank === 'failed').length;
   const aiAny = kws.filter((k) => k.ai.some((a) => a.state === 'named')).length;
   const perEngine = ENGINES.map((e, i) => ({ e, n: kws.filter((k) => k.ai[i]?.state === 'named').length }));
-  // 12-03 小積木：卡片只有數字看不出是哪幾個字 → 列出進第一頁的字和名次，一個都沒有就指去下面表格
+  // 12-03 小積木：卡片只有數字看不出是哪幾個字 → 列出進第一頁的字和名次
+  // 12-09 小積木：「我看得懂但客戶小白」→ 每張卡一句白話講這個數字是什麼；AI（GEO）放第一張；網友發問卡拿掉（不是你的現況，下面有自己一塊）
   const ranked = kws.filter((k) => typeof k.rank === 'number').sort((a, b) => (a.rank as number) - (b.rank as number));
-  const gNote = `${ranked.length ? `<ul class="muted">${ranked.map((k) => `<li>${esc(k.keyword)} 第 ${k.rank} 名</li>`).join('')}</ul>` : `<span class="muted">${n} 個關鍵字都不在第一頁</span>`}${gFailed ? `<span class="muted">${gFailed} 個關鍵字這次沒查到</span>` : ''}`;
+  const failedKw = kws.filter((k) => k.rank === 'failed').map((k) => k.keyword);
+  const aiNamedKw = kws.filter((k) => k.ai.some((a) => a.state === 'named')).map((k) => k.keyword);
   const asked = plan.asked ?? [];
   const askedNamed = asked.filter((q) => q.ai.some((a) => a.state === 'named')).length;
-  const cards = `<div class="cards">
-<div class="card"><span class="cap">Google 第一頁有你</span><b>${onPage}<small> / ${n} 個關鍵字</small></b><div class="meter"><i style="width:${(onPage / Math.max(1, n)) * 100}%"></i></div>${gNote}</div>
-<div class="card"><span class="cap">AI 回答有提到你</span><b>${aiAny}<small> / ${n} 個關鍵字</small></b>${perEngine.map((x) => `<div class="eng"><span>${x.e}</span><span class="track"><i style="width:${(x.n / Math.max(1, n)) * 100}%"></i></span><span>${x.n}</span></div>`).join('')}${asked.length ? `<span class="muted">健檢問過的 ${asked.length} 題，有推你 ${askedNamed} 題${askedNamed ? `（${[...new Set(asked.flatMap((q) => q.ai.filter((a) => a.state === 'named').map((a) => a.engine)))].join('、')}）` : ''}</span>` : ''}</div>
-<div class="card"><span class="cap">網友在論壇問</span><b>${forum.length}<small> 則</small></b><span class="muted">${[...new Set(forum.map((f) => f.site))].slice(0, 4).map(esc).join('、')}${forum.length ? ' 等' : ''}</span><a href="#forum" class="muted">看網友在問什麼 ↓</a></div>
+  const cards = `<div class="cards two">
+<div class="card"><span class="cap">問 AI 時，有提到你嗎？</span><b>${aiAny}<small> / ${n} 個詞</small></b><p class="say">客人拿這 ${n} 個詞去問 AI，有 ${aiAny} 個詞的回答提到你${aiAny ? `（${aiNamedKw.slice(0, 4).map(esc).join('、')}${aiNamedKw.length > 4 ? ' 等' : ''}）` : ''}。</p>${perEngine.map((x) => `<div class="eng"><span>${x.e}</span><span class="track"><i style="width:${(x.n / Math.max(1, n)) * 100}%"></i></span><span>${x.n} 個詞</span></div>`).join('')}${asked.length ? `<span class="muted">另外健檢時問過 ${asked.length} 題，有 ${askedNamed} 題推薦你</span>` : ''}</div>
+<div class="card"><span class="cap">搜 Google 時，第一頁有你嗎？</span><b>${onPage}<small> / ${n} 個詞</small></b><p class="say">客人在 Google 搜這 ${n} 個詞，你出現在第一頁的有 ${onPage} 個${ranked.length ? `：${ranked.map((k) => `${esc(k.keyword)}（第 ${k.rank} 名）`).join('、')}` : ''}。</p>${failedKw.length ? `<span class="muted">${failedKw.map(esc).join('、')}這次沒查到名次（查詢服務出錯，不代表不在第一頁）</span>` : ''}</div>
 </div>`;
 
   // ② 目前戰況（原「現在的位置」）：Google 前幾名改成跟網友發問一樣的膠囊，前面放網站小圓標
   const aiCell = (state: keyof typeof AI_TEXT) => `<td class="nowrap"><span class="st ${state === 'named' ? 'y' : state === 'not' ? 'n' : 'na'}">${AI_TEXT[state]}</span></td>`;
-  const pos = section('position', '目前戰況', `這 ${n} 個關鍵字，Google 搜尋和三家 AI 有沒有你`,
+  const pos = section('position', 'AI 搜尋能見度', `客人問 AI、搜 Google 這 ${n} 個詞時，有沒有出現你`,
     `${cards}<table><thead><tr><th>關鍵字</th><th>Google 名次</th><th>Google 排在前面的（點了看原文）</th>${ENGINES.map((e) => `<th>${e}</th>`).join('')}</tr></thead><tbody>${kws
       .map((k) => `<tr><td class="b">${esc(k.keyword)}</td><td class="nowrap"><span class="st ${typeof k.rank === 'number' ? 'y' : k.rank === 'failed' ? 'na' : 'n'}">${rankText(k.rank)}</span></td><td class="tops">${topsHtml(k.top)}</td>${k.ai.map((a) => aiCell(a.state)).join('')}</tr>`)
       .join('')}${askedHtml(plan.asked ?? [])}</tbody></table>`, SEC_ICON.position, '#2a78d6');
@@ -221,7 +221,7 @@ ul.ev{margin:6px 0;padding-left:18px;color:var(--ink3);font-size:14px}.check{bac
 .legend{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0}.role{display:inline-flex;align-items:center;gap:4px;font-size:13px;color:var(--ink2);background:#eef0f4;border-radius:999px;padding:1px 9px}
 .st{display:inline-block;border-radius:999px;padding:2px 10px;font-size:14px;font-weight:600}.st.y{background:#1f7a4d1a;color:var(--ok)}.st.n{background:#b8342c14;color:var(--fail)}.st.na{background:#eef0f4;color:var(--ink3)}
 ul.pills.col{flex-direction:column;align-items:flex-start;gap:6px;margin:0}.pill .rk{font-size:12px;color:var(--ink3);width:14px;text-align:right}.pill.kw{padding:4px 12px;background:#fff}.pill.self{border-color:var(--gold);background:#fcb4181f}.you{margin-left:6px;font-size:12px;background:var(--gold);border-radius:4px;padding:0 5px}
-.cards{margin-bottom:16px}.card{background:var(--paper);border:0}
+.cards{margin-bottom:16px}.cards.two{grid-template-columns:repeat(2,minmax(0,1fr))}@media(max-width:720px){.cards.two{grid-template-columns:1fr}}.say{margin:2px 0 6px;color:var(--ink2);font-size:15px}.eng span:last-child{width:52px;text-align:right}.card{background:var(--paper);border:0}
 ul.todos{list-style:none;margin:0;padding:0}ul.todos li{display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:baseline;padding:8px 0;border-bottom:1px solid var(--line)}ul.todos li:last-child{border:0}ul.todos p{margin:2px 0 0}
 .tag{border-radius:999px;padding:1px 10px;font-size:13px;font-weight:700;justify-self:start;white-space:nowrap}.hi{background:#b8342c1a;color:var(--fail)}.mid{background:#96590a26;color:var(--warn)}.lo{background:#eef0f4;color:var(--ink2)}
 .vs .vrow{display:grid;grid-template-columns:150px 70px minmax(0,1fr);gap:10px;align-items:baseline;padding:9px 0;border-top:1px solid var(--line)}.vs .vrow:first-child{border:0}.item{font-weight:600}.me{font-weight:700}.y{color:var(--ok)}.n{color:var(--fail)}.them{display:flex;flex-wrap:wrap;gap:4px 14px}
