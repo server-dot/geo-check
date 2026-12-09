@@ -96,6 +96,7 @@ const NEAR = 1.2; // 「離你最近」的半徑（攤開後的座標）
 const SIZE = 460; // 圖的高（viewBox）；寬多留右邊給最右排的名字
 const W = SIZE + 120;
 const PAD = 48;
+const YL = 56; // 縱軸名字橫寫，左邊多留的寬
 
 function Plot({ map, selfName, pick, onPick }: { map: FittedMap; selfName: string; pick: string; onPick: (n: string) => void }) {
   const clip = useId(); // 總覽縮圖和這頁各有一張，id 不能一樣
@@ -126,7 +127,7 @@ function Plot({ map, selfName, pick, onPick }: { map: FittedMap; selfName: strin
   const mid = SIZE / 2;
   const axisText = "fill-[var(--ink3)] text-[12px]";
   return (
-    <svg viewBox={`0 0 ${W} ${SIZE}`} className="mx-auto w-full max-w-[620px]" role="img" aria-label="市場定位圖">
+    <svg viewBox={`${-YL} 0 ${W + YL} ${SIZE}`} className="mx-auto w-full max-w-[620px]" role="img" aria-label="市場定位圖">
       {/* 離你 NEAR 以內淡淡上色 */}
       <ellipse
         cx={px(map.self.x)}
@@ -144,8 +145,20 @@ function Plot({ map, selfName, pick, onPick }: { map: FittedMap; selfName: strin
       <rect x={PAD} y={PAD} width={inner} height={inner} fill="none" stroke="var(--line)" />
       <text x={PAD} y={SIZE - PAD + 22} className={axisText}>← {map.x.low}</text>
       <text x={SIZE - PAD} y={SIZE - PAD + 22} textAnchor="end" className={axisText}>{map.x.high} →</text>
-      <text x={PAD - 12} y={PAD} transform={`rotate(-90 ${PAD - 12} ${PAD})`} textAnchor="end" className={axisText}>{map.y.high} →</text>
-      <text x={PAD - 12} y={SIZE - PAD} transform={`rotate(-90 ${PAD - 12} ${SIZE - PAD})`} className={axisText}>← {map.y.low}</text>
+      {/* 12-09 小積木「y軸呢」：直寫的字太小看不到 → 橫著寫在框的左上、左下（左邊多留 YL 寬），超過 7 個字分兩行 */}
+      {[
+        { t: `↑ ${map.y.high}`, y: PAD + 12, up: true },
+        { t: `↓ ${map.y.low}`, y: SIZE - PAD - 4, up: false },
+      ].map(({ t, y, up }) => {
+        const lines = [...t].length > 9 ? [t.slice(0, 2 + Math.ceil((t.length - 2) / 2)), t.slice(2 + Math.ceil((t.length - 2) / 2))] : [t];
+        return (
+          <text key={t} x={PAD - 8} y={up ? y : y - (lines.length - 1) * 16} textAnchor="end" className="fill-[var(--ink2)] text-[13px] font-bold">
+            {lines.map((l, i) => (
+              <tspan key={i} x={PAD - 8} dy={i ? 16 : 0}>{l}</tspan>
+            ))}
+          </text>
+        );
+      })}
       {dots.map((d) => {
         const self = d.name === "__self";
         const on = d.name === pick;
