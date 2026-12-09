@@ -68,7 +68,10 @@ function fitAxes(m: RivalMapLike): FittedMap {
     const c = (lo + hi) / 2, half = Math.max((hi - lo) / 2, 0.8);
     return (v: number) => ((v - c) / half) * 1.6;
   };
-  const fx = fit([m.self.x, ...m.points.map((p) => p.x)]);
+  // 橫軸（價位）12-09 小積木：「都擠在一起」→ 平價的五家價差只有幾十元、擠成一團。改成照價位高低等距排開，
+  // 順序不變（誰比較貴還是看得出來），實際價錢看右邊對比的「每 100ml 約 N 元」
+  const xs = [...new Set([m.self.x, ...m.points.map((p) => p.x)])].sort((a, b) => a - b);
+  const fx = xs.length >= 3 ? (v: number) => -1.6 + (3.2 * xs.indexOf(v)) / (xs.length - 1) : fit(xs);
   const fy = fit([m.self.y, ...m.points.map((p) => p.y)]);
   if (!fx && !fy) return m;
   const ax = fx ?? ((v: number) => v), ay = fy ?? ((v: number) => v);
