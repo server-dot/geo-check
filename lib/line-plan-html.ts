@@ -138,7 +138,7 @@ export function buildPlanHtml(plan: LinePlan, forum: PlanForumPost[], logos: For
   // ② 目前戰況（原「現在的位置」）：Google 前幾名改成跟網友發問一樣的膠囊，前面放網站小圓標
   const aiCell = (state: keyof typeof AI_TEXT) => `<td class="nowrap"><span class="st ${state === 'named' ? 'y' : state === 'not' ? 'n' : 'na'}">${AI_TEXT[state]}</span></td>`;
   const pos = section('position', 'AI 搜尋能見度', `我們依你的網站挑了 ${n} 個客人會搜的關鍵字，替你拿去問 AI、查 Google，看有沒有出現你`,
-    `${cards}<table><thead><tr><th>關鍵字</th><th>Google 名次</th><th>Google 排在前面的（點了看原文）</th>${ENGINES.map((e) => `<th>${e}</th>`).join('')}</tr></thead><tbody>${kws
+    `${cards}<table><thead><tr><th>關鍵字</th><th>Google 名次</th><th>Google 排在前面的網頁</th>${ENGINES.map((e) => `<th>${e}</th>`).join('')}</tr></thead><tbody>${kws
       .map((k) => `<tr><td class="b">${esc(k.keyword)}</td><td class="nowrap"><span class="st ${typeof k.rank === 'number' ? 'y' : k.rank === 'failed' ? 'na' : 'n'}">${rankText(k.rank)}</span></td><td class="tops">${topsHtml(k.top)}</td>${k.ai.map((a) => aiCell(a.state)).join('')}</tr>`)
       .join('')}${askedHtml(plan.asked ?? [])}</tbody></table>`, SEC_ICON.position, '#2a78d6');
 

@@ -367,7 +367,7 @@ export function LinePlan({ jobId }: { jobId: string }) {
                   <tr>
                     <th className="px-5 py-2 font-medium">關鍵字</th>
                     <th className="px-3 py-2 font-medium">Google</th>
-                    <th className="px-3 py-2 font-medium">Google 前幾名（點標題看原文）</th>
+                    <th className="px-3 py-2 font-medium">Google 排在前面的網頁</th>
                     {["Perplexity", "ChatGPT", "Google AI"].map((e) => (
                       <th key={e} className="px-3 py-2 font-medium">{e}</th>
                     ))}
