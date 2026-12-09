@@ -1,6 +1,8 @@
 import { channelsOf, pickPrice, sameBrand, shopItems, type ChannelFact, type PriceFact } from './geo-rival-facts';
 import { askJson, parseJson, type RecommendInput, type RecommendVisibility } from './geo-recommend-visibility';
 import { applyStance, findStanceHits, pickStanceAxis, stanceIsFlat, type StanceAxis, type StanceStatus } from './geo-rival-stance';
+import { askCompare, type AiCompare } from './geo-compare';
+import { selfShortName } from './geo-brand-visibility';
 
 // ── 競爭對手分析：市場定位圖 ───────────────────────────────
 // 11-18 起用兩軸定位圖，不用被推幾次。11-25 小積木：Relove 被歸到低價、怕其他點也錯——逐點核對後整個換做法：
@@ -187,4 +189,17 @@ export async function buildRivalMap(
   const base: RivalMap = { ...map, stanceAxis: again };
   const second = applyStance(base, await findStanceHits(base, texts, apiKey).catch(() => null));
   return second.y.kind === 'stance' && !stanceIsFlat(second) ? second : first;
+}
+
+// 問三家 AI 比較圖上的對手，再用比較的回答重算定位分數（rival-map 的「問三家 AI 比較」和 GEO 進度表重問題目後共用）
+// 12-09：進度表整批重問會換掉推薦題結果，AI 比較跟著不見，客戶只看到一顆按鈕 → 原本有比較的，重問完自動再比一次
+export async function askRivalCompare(rv: RecommendVisibility, rivalMap: RivalMap, origin: string, apiKey: string): Promise<{ rivalMap: RivalMap; aiCompare: AiCompare | null }> {
+  const onMap = rivalMap.points.map((p) => p.name);
+  // 圖上的全部一起問（11-27：只問 4 家，沒被問到的 AI 講得少、定位分數會偏低）
+  const peers = [...onMap, ...(rivalMap.peers ?? []).filter((n) => !onMap.includes(n))].slice(0, Math.max(4, onMap.length));
+  const aiCompare = peers.length >= 2 ? await askCompare(selfShortName(rv.brandName), peers, rivalMap.topic ?? '', !!rivalMap.product, origin, apiKey).catch(() => null) : null;
+  if (!aiCompare) return { rivalMap, aiCompare: null };
+  // 比較題的回答也拿來重算定位分數（原文越多越準）
+  const texts = [...rv.questions.flatMap((q) => q.results.map((x) => ({ engine: x.engine, answer: x.answer ?? '' }))), ...aiCompare.answers];
+  return { rivalMap: applyStance(rivalMap, await findStanceHits(rivalMap, texts, apiKey).catch(() => null)), aiCompare };
 }

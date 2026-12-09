@@ -7,13 +7,19 @@ import { askJson, parseJson, runRecommendVisibility, type RecommendInput, type R
 
 // 一般題（題目沒寫品牌名）裡，有任何一家 AI 的回答沒點名任何品牌（通路不算）、也沒寫到你的題目
 export function brandlessQuestions(rv: RecommendVisibility): number[] {
+  return [...brandlessEngines(rv).keys()];
+}
+
+// 題號 → 哪幾家 AI 的回答沒提到任何品牌（備註要寫清楚是哪家，12-09「AI 都沒提到」不對，只有其中幾家）
+function brandlessEngines(rv: RecommendVisibility): Map<number, string[]> {
   const named = new Set(rv.names.filter((n) => n.kind !== 'channel').flatMap((n) => n.answers ?? []));
-  const out: number[] = [];
+  const out = new Map<number, string[]>();
   let idx = 0;
   rv.questions.forEach((q, qi) => {
     const ids = q.results.map(() => idx++);
     if (q.aboutBrand || q.rewrittenFrom || !q.results.length) return;
-    if (ids.some((i, k) => !named.has(i) && !q.results[k].namedSelf)) out.push(qi);
+    const miss = q.results.filter((r, k) => !named.has(ids[k]) && !r.namedSelf).map((r) => r.engine.split(/[（(]/)[0].trim());
+    if (miss.length) out.set(qi, miss);
   });
   return out;
 }
@@ -90,7 +96,8 @@ export async function rewriteBrandlessQuestions(
   apiKey: string,
   onStep?: (s: string) => void,
 ): Promise<{ rv: RecommendVisibility; notes: string[] }> {
-  const bad = brandlessQuestions(rv);
+  const who = brandlessEngines(rv);
+  const bad = [...who.keys()];
   if (!bad.length) return { rv, notes: [] };
   onStep?.(`${bad.length} 題的回答沒提到任何品牌，改成推薦問法重問…`);
   const about = [input.title, input.description, input.preview?.slice(0, 300)].filter(Boolean).join('\n');
@@ -101,6 +108,6 @@ export async function rewriteBrandlessQuestions(
   const rv2 = await runRecommendVisibility(input, origin, [...repl.values()].map((question) => ({ question, origin: 'custom' as const }))).catch(() => null);
   if (!rv2) return { rv, notes: ['沒提到品牌的題目改寫後重問失敗，沿用原題。'] };
   const out = merge(rv, rv2, repl);
-  const notes = [...repl].filter(([, q]) => out.questions.some((x) => x.question === q)).map(([qi, q]) => `第 ${qi + 1} 題「${rv.questions[qi].question}」AI 都沒提到品牌，改問「${q}」`);
+  const notes = [...repl].filter(([, q]) => out.questions.some((x) => x.question === q)).map(([qi, q]) => `第 ${qi + 1} 題「${rv.questions[qi].question}」${(who.get(qi) ?? []).length >= rv.questions[qi].results.length ? '每家 AI 都' : (who.get(qi) ?? []).join('、')}沒提到任何品牌，改問「${q}」`);
   return { rv: out, notes };
 }

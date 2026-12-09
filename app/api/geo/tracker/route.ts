@@ -8,6 +8,7 @@ import { selfShortName } from '@/lib/geo-sentiment';
 import { recheckNamedSelf, type RecommendVisibility } from '@/lib/geo-recommend-visibility';
 import { rewriteBrandlessQuestions, merge } from '@/lib/geo-brandless';
 import { runRecommendVisibility } from '@/lib/geo-recommend-visibility';
+import { askRivalCompare } from '@/lib/geo-rival-map';
 
 // GEO 進度表（12-08，公司帳號）：一次問最多 60 題（可以有問到品牌本身的題），在背景跑，前端輪詢 GET。
 // 跑完同時更新整份報告的推薦題結果（recommendVisibility）和進度表（geoTracker）。
@@ -167,6 +168,12 @@ export async function POST(req: NextRequest) {
       rewriteBrandless: true,
     });
     if (!rv) throw new Error('問 AI 失敗');
+    // 原本有「AI 怎麼比較你和對手」的，換了題目對手跟著變 → 用新的對手自動再比一次（不然只剩一顆按鈕）
+    if (data.recommendVisibility?.aiCompare && rv.rivalMap && !rv.aiCompare) {
+      state.step = '重新比較你和對手…';
+      const got = await askRivalCompare(rv, rv.rivalMap, origin, apiKey).catch(() => null);
+      if (got?.aiCompare) Object.assign(rv, { rivalMap: got.rivalMap, aiCompare: got.aiCompare });
+    }
     await r.save({ recommendVisibility: rv });
     state.rv = rv;
     const tracker = await buildGeoTracker(rv, origin, brand, ctx?.pages ?? [], about, apiKey, (s) => (state.step = s));
