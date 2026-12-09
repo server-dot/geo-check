@@ -32,7 +32,7 @@ export async function GET(req: NextRequest) {
   const name = `${plan.brand}_作戰清單_${plan.checkedAt.slice(0, 10)}`;
   const disp = (ext: string) => `attachment; filename="plan.${ext}"; filename*=UTF-8''${encodeURIComponent(`${name}.${ext}`)}`;
   if (req.nextUrl.searchParams.get('format') === 'html')
-    return new NextResponse(buildPlanHtml(plan, forum, await forumLogos(), await fetchFavicons([...plan.keywords.flatMap((k) => k.top.map((t) => t.domain)), ...plan.media.map((m) => m.site)])), { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Content-Disposition': disp('html'), 'Cache-Control': 'no-store' } });
+    return new NextResponse(buildPlanHtml(plan, forum, await forumLogos(), await fetchFavicons([...plan.keywords.flatMap((k) => k.top.map((t) => t.domain)), ...plan.media.map((m) => m.site), ...plan.rivalSites.map((r) => new URL(r.url).hostname), new URL(plan.keywords[0]?.page ?? 'https://x.invalid').hostname])), { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Content-Disposition': disp('html'), 'Cache-Control': 'no-store' } });
   const buf = await buildPlanWorkbook(plan, forum);
   return new NextResponse(new Uint8Array(buf), { headers: { 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': disp('xlsx'), 'Cache-Control': 'no-store' } });
 }

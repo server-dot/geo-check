@@ -224,13 +224,40 @@ export function buildPlanHtml(plan: LinePlan, forum: PlanForumPost[], logos: For
   const forumSec = section('forum', '網友在問什麼', '網友在 PTT、Dcard 等論壇問過、跟你產品有關的問題；點標題看原文', planForumHtml(forum, logos, forumAdvice(forum, plan.brand, [...new Set(kws.map((k) => k.line))])), SEC_ICON.forum, '#6550d2');
 
   // ⑥ 跟對手網站比：你 vs 對手勾叉
-  // 12-09 小積木看「依客人狀況逛的選單 你✗ ✓Tryall」打問號 → 每條寫成一句話：誰的網站有什麼、你沒有
-  const { gaps, strong } = rivalSentences(plan);
-  const rivals = gaps.length || strong.length
-    ? section('rivals', '跟對手網站比', '拿你的網站跟 AI 推薦的同業比，差在哪；對手名字點了開他那頁',
-        `<ul class="vs">${gaps
-          .map((g) => `<li><span class="me n">✗</span><span>${g.who.map((w) => link(w.url, w.name)).join('、')}${esc(g.say)}</span></li>`)
-          .join('')}${strong.map((t) => `<li><span class="me y">✓</span><span>${esc(t)}</span></li>`).join('')}</ul>`, SEC_ICON.rivals, '#b8342c')
+  // 12-09 小積木：「完全看不懂在比啥，而且我不是一堆對手嗎」→ 一張表：列＝客人買之前想看的內容（白話），欄＝你＋每一家讀得到的對手
+  const CHECK_LABEL: Record<string, string> = {
+    '教學／指南入口': '選單有教學、知識文章',
+    段落小標: '商品頁分段寫（適合誰、怎麼用）',
+    常見問題: '商品頁有常見問題',
+    '怎麼選／比較': '有教客人怎麼挑、怎麼比',
+    '成分／規格說明': '商品頁寫了成分、規格',
+    實測或第三方檢驗: '有放實測或檢驗報告',
+    評價資料: '商品頁有客人評價',
+  };
+  const mark = (t: string) => {
+    if (t === '讀不到') return '<span class="muted">—</span>';
+    if (t === '選單沒看到') return '<span class="n">✗</span>';
+    const m = t.match(/^(\d+)\/(\d+)/);
+    if (!m) return `<span class="y" title="${esc(t)}">✓</span>`; // 選單項目名
+    const [a, b] = [Number(m[1]), Number(m[2])];
+    return a === 0 ? '<span class="n">✗</span>' : a * 2 >= b ? `<span class="y" title="${esc(t)}">✓</span>` : `<span class="mid2" title="${esc(t)}">△</span>`;
+  };
+  const rowsR = plan.rivals.filter((r) => CHECK_LABEL[r.item]);
+  const cols = plan.rivalSites.map((r, i) => ({ ...r, i })).filter((r) => rowsR.some((row) => row.cells[r.i] && row.cells[r.i].text !== '讀不到'));
+  const unread = plan.rivalSites.filter((r) => !cols.some((c) => c.name === r.name)).map((r) => r.name);
+  const hostOf = (u: string) => {
+    try {
+      return new URL(u).hostname;
+    } catch {
+      return '';
+    }
+  };
+  const brandHead = (name: string, url: string, self = false) => `<th class="bh${self ? ' me' : ''}">${domainMark(hostOf(url), self)}<span>${self ? `${esc(name)}（你）` : link(url, name)}</span></th>`;
+  const rivals = rowsR.length && cols.length
+    ? section('rivals', '跟對手網站比', `打開你和 AI 推薦的 ${cols.length} 家同業的商品頁，看客人買之前想知道的東西有沒有寫`,
+        `<div class="scroll"><table class="vsx"><thead><tr><th></th>${brandHead(plan.brand, rowsR[0]?.selfUrl || kws[0]?.page || '', true)}${cols.map((c) => brandHead(c.name, c.url)).join('')}</tr></thead><tbody>${rowsR
+          .map((r) => `<tr><td class="b">${esc(CHECK_LABEL[r.item])}</td><td class="me">${mark(r.self)}</td>${cols.map((c) => `<td>${mark(r.cells[c.i]?.text ?? '讀不到')}</td>`).join('')}</tr>`)
+          .join('')}</tbody></table></div><p class="muted">✓ 大部分頁面有　△ 少數頁面有　✗ 沒有${unread.length ? `　｜　${unread.map(esc).join('、')} 的網站打不開，沒有列` : ''}</p>`, SEC_ICON.rivals, '#b8342c')
     : '';
 
   return `<!DOCTYPE html>
@@ -263,7 +290,7 @@ ul.pills.col{flex-direction:column;align-items:flex-start;gap:6px;margin:0}.pill
 .cards{margin-bottom:16px}.cards.two{grid-template-columns:repeat(2,minmax(0,1fr))}@media(max-width:720px){.cards.two{grid-template-columns:1fr}}.say{margin:2px 0 6px;color:var(--ink2);font-size:15px}.eng span:last-child{width:84px;text-align:right;white-space:nowrap}.card{background:var(--paper);border:0}
 ul.todos{list-style:none;margin:0;padding:0}ul.todos>li{display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:baseline;padding:8px 0;border-bottom:1px solid var(--line)}ul.todos>li:last-child{border:0}ul.todos p{margin:2px 0 0}ul.cons{margin:6px 0;padding-left:20px}ul.cons li{margin:3px 0}
 .tag{border-radius:999px;padding:1px 10px;font-size:13px;font-weight:700;justify-self:start;white-space:nowrap}.hi{background:#b8342c1a;color:var(--fail)}.mid{background:#96590a26;color:var(--warn)}.lo{background:#eef0f4;color:var(--ink2)}
-ul.vs{list-style:none;margin:0;padding:0}ul.vs li{display:flex;gap:10px;padding:9px 0;border-top:1px solid var(--line)}ul.vs li:first-child{border:0}.vs .vrow{display:grid;grid-template-columns:150px 70px minmax(0,1fr);gap:10px;align-items:baseline;padding:9px 0;border-top:1px solid var(--line)}.vs .vrow:first-child{border:0}.item{font-weight:600}.me{font-weight:700}.y{color:var(--ok)}.n{color:var(--fail)}.them{display:flex;flex-wrap:wrap;gap:4px 14px}
+.scroll{overflow-x:auto}table.vsx th,table.vsx td{text-align:center;white-space:nowrap}table.vsx td.b{text-align:left;white-space:normal;min-width:11em}table.vsx .bh{vertical-align:bottom;font-weight:600;color:var(--ink)}table.vsx .bh .mark{margin:0 auto 4px;display:flex}table.vsx .bh span{display:block;font-size:13px}table.vsx .me{background:#fcb41814}table.vsx td{font-size:18px;font-weight:700}.mid2{color:var(--warn)}ul.vs{list-style:none;margin:0;padding:0}ul.vs li{display:flex;gap:10px;padding:9px 0;border-top:1px solid var(--line)}ul.vs li:first-child{border:0}.vs .vrow{display:grid;grid-template-columns:150px 70px minmax(0,1fr);gap:10px;align-items:baseline;padding:9px 0;border-top:1px solid var(--line)}.vs .vrow:first-child{border:0}.item{font-weight:600}.me{font-weight:700}.y{color:var(--ok)}.n{color:var(--fail)}.them{display:flex;flex-wrap:wrap;gap:4px 14px}
 .fgrid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:14px;margin-bottom:14px}@media(max-width:760px){.fgrid{grid-template-columns:1fr}}
 .fcard{border:1px solid var(--line);border-radius:12px;padding:14px}.kinds{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:10px;margin-top:10px}
 .kind{background:var(--paper);border-radius:12px;padding:12px 8px;display:flex;flex-direction:column;align-items:center;text-align:center;font-size:14px;font-weight:600}.kind b{font-size:22px;line-height:1.3}.kind small{font-size:13px;font-weight:400;color:var(--ink3)}
