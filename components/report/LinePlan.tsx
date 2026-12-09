@@ -5,7 +5,7 @@
 
 import { useEffect, useState } from "react";
 import { MAX_LINE_KEYWORDS, MAX_NAMED_RIVALS, estimateUsd, type LineCandidate, type LinePlan as BasePlan, pageName } from "@/lib/line-plan-types";
-import { AI_TEXT, cleanForumTitle, forumAdvice, pagePath, rankText, rivalSentences, topSplit, topTitle, type PlanForumPost, type TopHit } from "@/lib/line-plan-view";
+import { AI_TEXT, cleanForumTitle, forumAdvice, pagePath, rankText, rivalSentences, topHref, topSplit, topTitle, type PlanForumPost, type TopHit } from "@/lib/line-plan-view";
 import { ForumBoard } from "./ForumTags";
 
 type Plan = BasePlan & { forumPosts?: PlanForumPost[] };
@@ -17,7 +17,7 @@ function HitList({ hits, start = 1 }: { hits: TopHit[]; start?: number }) {
     <ol start={start} className="list-decimal space-y-1 pl-5">
       {hits.map((t) => (
         <li key={t.rank + t.url}>
-          <a href={t.url} target="_blank" rel="noopener noreferrer" className="plain-link" style={{ color: "var(--ink)" }}>
+          <a href={topHref(t)} target="_blank" rel="noopener noreferrer" className="plain-link" style={{ color: "var(--ink)" }}>
             {topTitle(t)}
           </a>{" "}
           <span className="text-[13px] text-ink3">
@@ -327,7 +327,7 @@ export function LinePlan({ jobId }: { jobId: string }) {
           </div>
 
           {!!plan.directions?.length && (
-            <Section title="大方向" note="3～6 個月，每條附這次查到的依據">
+            <Section title="品牌作戰方略" note="接下來 3～6 個月主打這幾件事，每條附這次查到的依據">
               <ol className="divide-y divide-line">
                 {plan.directions.map((d, i) => (
                   <li key={d.title} className="grid grid-cols-[28px_1fr] gap-x-2 py-4 first:pt-0 last:pb-0">
@@ -353,11 +353,11 @@ export function LinePlan({ jobId }: { jobId: string }) {
             </Section>
           )}
 
-          <Section title="改善細項" note="照頁面分，點頁名開那一頁">
+          <Section title="逐頁修改清單" note="照網頁分，點頁名打開那一頁">
             <TodoGroups plan={plan} />
           </Section>
 
-          <Section title="現在的位置" note="Google 第一頁和三家 AI 有沒有推你">
+          <Section title="目前戰況" note="這幾個關鍵字，Google 搜尋和三家 AI 有沒有你">
             <div className="-mx-5 overflow-x-auto">
               <table className="w-full min-w-[720px] text-[15px]">
                 <thead className="text-left text-[14px] text-ink3">

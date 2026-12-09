@@ -107,8 +107,9 @@ export const pagePath = (u: string) => {
     return u;
   }
 };
-export const rankText = (r: number | null | 'failed') => (r === 'failed' ? '查詢失敗' : r === null ? '第一頁沒有' : `第 ${r} 名`);
-export const AI_TEXT = { named: '✓ 有推', not: '✗ 沒推', failed: '查詢失敗', absent: '沒出摘要' } as const;
+// 12-09 小積木：「查詢失敗」客戶看了像壞掉 → 改「這次沒查到」
+export const rankText = (r: number | null | 'failed') => (r === 'failed' ? '這次沒查到' : r === null ? '第一頁沒有' : `第 ${r} 名`);
+export const AI_TEXT = { named: '✓ 有推', not: '✗ 沒推', failed: '這次沒查到', absent: '沒出摘要' } as const;
 
 // ── 網友在問什麼 → 建議（12-02 小積木：這塊要有自己的建議）──────────
 // 全用規則：看標題用字分類、數則數、找最常出現的詞，不叫 AI。每條附幾則原文當例子。
@@ -211,10 +212,22 @@ export function forumAdvice(forum: PlanForumPost[], brand: string, lines: string
 
 // 12-03 小積木：「Google 前面是誰」只列網域，看起來像在跟 manus、microsoft 比 → 改列標題＋連結，點了看原文；前 3 名直接列，其他收在「前 10 名」
 export type TopHit = { rank: number; domain: string; url: string; title: string; isSelf: boolean; isPlatform: boolean };
+// 12-09 小積木：一堆「沒抓到標題」、點了連到錯的地方 → 沒標題就用網站名稱叫它（例：momoshop.com.tw 的頁面）
 export const topTitle = (t: TopHit) => {
-  if (!t.title || /^https?:\/\//.test(t.title)) return '（沒抓到標題，點了看原文）';
+  if (!t.title || /^https?:\/\//.test(t.title)) return `${t.domain.replace(/^(www|m)\./, '')} 的頁面`;
   const x = (t.title || '').replace(/\s*[|｜–—-]\s*[^|｜–—-]{1,30}$/, '').trim() || t.title || t.domain;
   return x.length > 34 ? `${x.slice(0, 33)}…` : x;
+};
+// Google 轉址解不開時 url 只剩網站首頁（seo-keyword-rank），點了會落在首頁找不到那篇
+// → 改連 Google 搜那篇的標題＋網站，第一筆就是原文
+export const topHref = (t: TopHit) => {
+  try {
+    const u = new URL(t.url);
+    const rootOnly = u.pathname.replace(/\/+$/, '') === '' && !u.search;
+    const hasTitle = t.title && !/^https?:\/\//.test(t.title);
+    if (rootOnly && !t.isSelf && hasTitle) return `https://www.google.com/search?q=${encodeURIComponent(`${t.title} site:${t.domain}`)}`;
+  } catch {}
+  return t.url;
 };
 export const topSplit = (top: TopHit[]) => ({ first: top.slice(0, 3), rest: top.slice(3, 10) });
 
