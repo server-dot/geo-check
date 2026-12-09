@@ -161,7 +161,7 @@ ${links.map((l, i) => `[${i}] ${l.text} ${decodeURIComponent(new URL(l.url).path
           .filter((k) => typeof k?.keyword === 'string' && k.keyword.trim())
           .map((k) => ({
             keyword: String(k.keyword).trim().slice(0, 24),
-            words: (Array.isArray(k.words) ? k.words : []).filter((w): w is string => typeof w === 'string' && w.trim().length >= 2).map((w) => w.trim().slice(0, 12)).slice(0, 2),
+            words: cleanWords(k.words),
           }))
           .slice(0, 5),
       }))
@@ -221,6 +221,17 @@ const shortUrl = (u: string) => {
     return u;
   }
 };
+
+// 12-09：AI 偶爾還是把搜尋口氣拆成 words（「推薦」「補充」「控制」），會變成「這頁沒寫到『推薦』」這種廢話待辦
+// → 程式再擋一次：這些字直接丟掉（prompt 規則之外的保險，不是內容判斷）
+const SEARCH_TONE = ['推薦', '比較', '評價', '評比', '價格', '價錢', '便宜', '怎麼選', '哪裡買', '補充', '排行', '排名', '心得', '好用', '必買', '控制', 'ptt', 'dcard'];
+export function cleanWords(raw: unknown): string[] {
+  return (Array.isArray(raw) ? raw : [])
+    .filter((w): w is string => typeof w === 'string')
+    .map((w) => w.trim().slice(0, 12))
+    .filter((w) => w.length >= 2 && !SEARCH_TONE.includes(w.toLowerCase()))
+    .slice(0, 2);
+}
 
 // 由規則產生的待辦（拆出來：不用花錢就能測）
 export function ruleTodos(args: {

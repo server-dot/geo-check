@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { ACCESS_ERROR, loadAdminReport } from '@/lib/report-access';
 import { assertPublicUrl } from '@/lib/geo-url-guard';
-import { cleanPlan, suggestLines } from '@/lib/line-plan';
+import { cleanPlan, suggestLines, cleanWords } from '@/lib/line-plan';
 import { getRun, isRunning, startDefaultLinePlan, startLinePlan } from '@/lib/line-plan-runner';
 import { recheckNamedSelf } from '@/lib/geo-recommend-visibility';
 import { askedRows, planForum } from '@/lib/line-plan-view';
@@ -73,7 +73,7 @@ export async function POST(req: NextRequest) {
       line: str(p?.line, 16),
       keyword: str(p?.keyword, 24),
       pages: (Array.isArray(p?.pages) ? p.pages : []).filter((u): u is string => typeof u === 'string' && /^https?:\/\//.test(u) && isSameSite(hostnameOf(u), host)).slice(0, 6),
-      words: (Array.isArray(p?.words) ? p.words : []).map((w: unknown) => str(w, 12)).filter((w: string) => w.length >= 2).slice(0, 2),
+      words: cleanWords(p?.words),
     }))
     .filter((p) => p.line && p.keyword.length >= 2 && p.pages.length > 0);
   if (picks.length === 0) return NextResponse.json({ error: '至少勾一個關鍵字' }, { status: 400 });
