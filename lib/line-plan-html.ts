@@ -131,13 +131,13 @@ export function buildPlanHtml(plan: LinePlan, forum: PlanForumPost[], logos: For
   const asked = plan.asked ?? [];
   const askedNamed = asked.filter((q) => q.ai.some((a) => a.state === 'named')).length;
   const cards = `<div class="cards two">
-<div class="card"><span class="cap">問 AI 時，有提到你嗎？</span><b>${aiAny}<small> / ${n} 個關鍵字</small></b><p class="say">客人拿這 ${n} 個關鍵字去問 AI，有 ${aiAny} 個關鍵字的回答提到你${aiAny ? `（${aiNamedKw.slice(0, 4).map(esc).join('、')}${aiNamedKw.length > 4 ? ' 等' : ''}）` : ''}。</p>${perEngine.map((x) => `<div class="eng"><span>${x.e}</span><span class="track"><i style="width:${(x.n / Math.max(1, n)) * 100}%"></i></span><span>${x.n} 個關鍵字</span></div>`).join('')}${asked.length ? `<span class="muted">另外健檢時問過 ${asked.length} 題，有 ${askedNamed} 題推薦你</span>` : ''}</div>
-<div class="card"><span class="cap">搜 Google 時，第一頁有你嗎？</span><b>${onPage}<small> / ${n} 個關鍵字</small></b><p class="say">客人在 Google 搜這 ${n} 個關鍵字，你出現在第一頁的有 ${onPage} 個${ranked.length ? `：${ranked.map((k) => `${esc(k.keyword)}（第 ${k.rank} 名）`).join('、')}` : ''}。</p>${failedKw.length ? `<span class="muted">${failedKw.map(esc).join('、')}這次沒查到名次（查詢服務出錯，不代表不在第一頁）</span>` : ''}</div>
+<div class="card"><span class="cap">問 AI 時，有提到你嗎？</span><b>${aiAny}<small> / ${n} 個關鍵字</small></b><p class="say">拿這 ${n} 個關鍵字去問 AI，有 ${aiAny} 個關鍵字的回答提到你${aiAny ? `（${aiNamedKw.slice(0, 4).map(esc).join('、')}${aiNamedKw.length > 4 ? ' 等' : ''}）` : ''}。</p>${perEngine.map((x) => `<div class="eng"><span>${x.e}</span><span class="track"><i style="width:${(x.n / Math.max(1, n)) * 100}%"></i></span><span>${x.n} 個關鍵字</span></div>`).join('')}${asked.length ? `<span class="muted">另外健檢時問過 ${asked.length} 題，有 ${askedNamed} 題推薦你</span>` : ''}</div>
+<div class="card"><span class="cap">搜 Google 時，第一頁有你嗎？</span><b>${onPage}<small> / ${n} 個關鍵字</small></b><p class="say">在 Google 搜這 ${n} 個關鍵字，你出現在第一頁的有 ${onPage} 個${ranked.length ? `：${ranked.map((k) => `${esc(k.keyword)}（第 ${k.rank} 名）`).join('、')}` : ''}。</p>${failedKw.length ? `<span class="muted">${failedKw.map(esc).join('、')}這次沒查到名次（查詢服務出錯，不代表不在第一頁）</span>` : ''}</div>
 </div>`;
 
   // ② 目前戰況（原「現在的位置」）：Google 前幾名改成跟網友發問一樣的膠囊，前面放網站小圓標
   const aiCell = (state: keyof typeof AI_TEXT) => `<td class="nowrap"><span class="st ${state === 'named' ? 'y' : state === 'not' ? 'n' : 'na'}">${AI_TEXT[state]}</span></td>`;
-  const pos = section('position', 'AI 搜尋能見度', `客人問 AI、搜 Google 這 ${n} 個關鍵字時，有沒有出現你`,
+  const pos = section('position', 'AI 搜尋能見度', `我們依你的網站挑了 ${n} 個客人會搜的關鍵字，替你拿去問 AI、查 Google，看有沒有出現你`,
     `${cards}<table><thead><tr><th>關鍵字</th><th>Google 名次</th><th>Google 排在前面的（點了看原文）</th>${ENGINES.map((e) => `<th>${e}</th>`).join('')}</tr></thead><tbody>${kws
       .map((k) => `<tr><td class="b">${esc(k.keyword)}</td><td class="nowrap"><span class="st ${typeof k.rank === 'number' ? 'y' : k.rank === 'failed' ? 'na' : 'n'}">${rankText(k.rank)}</span></td><td class="tops">${topsHtml(k.top)}</td>${k.ai.map((a) => aiCell(a.state)).join('')}</tr>`)
       .join('')}${askedHtml(plan.asked ?? [])}</tbody></table>`, SEC_ICON.position, '#2a78d6');
