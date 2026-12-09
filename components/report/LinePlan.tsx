@@ -409,7 +409,7 @@ export function LinePlan({ jobId }: { jobId: string }) {
           </Section>
 
           <div id="lp-forum" className="scroll-mt-6">
-            <Section title="網友在問什麼" note="這幾條產品線，網友在論壇和社群問過的；點標題看原文">
+            <Section title="網友在問什麼" note="網友在 PTT、Dcard 等論壇問過、跟你產品有關的問題；點標題看原文">
               <ForumAdviceList plan={plan} />
               <ForumBoard
                 forum={(plan.forumPosts ?? []).map((f) => ({ question: f.title, source: f }))}

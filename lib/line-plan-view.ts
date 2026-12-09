@@ -108,8 +108,10 @@ export const pagePath = (u: string) => {
   }
 };
 // 12-09 小積木：「查詢失敗」客戶看了像壞掉 → 改「這次沒查到」
-export const rankText = (r: number | null | 'failed') => (r === 'failed' ? '這次沒查到' : r === null ? '第一頁沒有' : `第 ${r} 名`);
-export const AI_TEXT = { named: '✓ 有推', not: '✗ 沒推', failed: '這次沒查到', absent: '沒出摘要' } as const;
+// 12-09 再改：「這次沒查到」會被讀成「查了沒有你」→ 我們沒拿到資料一律「無資料」（表格下加說明）；Google 真的沒給 AI 摘要另外寫
+export const rankText = (r: number | null | 'failed') => (r === 'failed' ? '無資料' : r === null ? '第一頁沒有' : `第 ${r} 名`);
+export const AI_TEXT = { named: '✓ 有推', not: '✗ 沒推', failed: '無資料', absent: '沒出 AI 摘要' } as const;
+export const NO_DATA_NOTE = '無資料：這次系統沒取得結果，不代表沒有你。沒出 AI 摘要：Google 這次搜尋沒有顯示 AI 摘要。';
 
 // ── 網友在問什麼 → 建議（12-02 小積木：這塊要有自己的建議）──────────
 // 全用規則：看標題用字分類、數則數、找最常出現的詞，不叫 AI。每條附幾則原文當例子。

@@ -1,6 +1,6 @@
 import type { LinePlan } from './line-plan-types';
 import { pageName } from './line-plan-types';
-import { AI_TEXT, FORUM_KINDS, FORUM_SITES, cleanForumTitle, forumAdvice, forumKind, type ForumAdvice, pagePath, rankText, rivalSentences, topHref, topSplit, topTitle, type PlanForumPost, type TopHit } from './line-plan-view';
+import { AI_TEXT, FORUM_KINDS, FORUM_SITES, cleanForumTitle, forumAdvice, forumKind, type ForumAdvice, pagePath, rankText, NO_DATA_NOTE, rivalSentences, topHref, topSplit, topTitle, type PlanForumPost, type TopHit } from './line-plan-view';
 
 // 作戰清單「下載報告（HTML）」：一個檔案就能打開，不用登入、不連我們的網站。
 // 12-02 小積木：用戶可以選報告版（HTML）或 Excel。報告版「多點圖、不要細節到太誇張」：
@@ -132,7 +132,7 @@ export function buildPlanHtml(plan: LinePlan, forum: PlanForumPost[], logos: For
   const askedNamed = asked.filter((q) => q.ai.some((a) => a.state === 'named')).length;
   const cards = `<div class="cards two">
 <div class="card"><span class="cap">問 AI 時，有提到你嗎？</span><b>${aiAny}<small> / ${n} 個關鍵字</small></b><p class="say">拿這 ${n} 個關鍵字去問 AI，有 ${aiAny} 個關鍵字的回答提到你${aiAny ? `（${aiNamedKw.slice(0, 4).map(esc).join('、')}${aiNamedKw.length > 4 ? ' 等' : ''}）` : ''}。</p>${perEngine.map((x) => `<div class="eng"><span>${x.e}</span><span class="track"><i style="width:${(x.n / Math.max(1, n)) * 100}%"></i></span><span>${x.n} 個關鍵字</span></div>`).join('')}${asked.length ? `<span class="muted">另外健檢時問過 ${asked.length} 題，有 ${askedNamed} 題推薦你</span>` : ''}</div>
-<div class="card"><span class="cap">搜 Google 時，第一頁有你嗎？</span><b>${onPage}<small> / ${n} 個關鍵字</small></b><p class="say">在 Google 搜這 ${n} 個關鍵字，你出現在第一頁的有 ${onPage} 個${ranked.length ? `：${ranked.map((k) => `${esc(k.keyword)}（第 ${k.rank} 名）`).join('、')}` : ''}。</p>${failedKw.length ? `<span class="muted">${failedKw.map(esc).join('、')}這次沒查到名次（查詢服務出錯，不代表不在第一頁）</span>` : ''}</div>
+<div class="card"><span class="cap">搜 Google 時，第一頁有你嗎？</span><b>${onPage}<small> / ${n} 個關鍵字</small></b><p class="say">在 Google 搜這 ${n} 個關鍵字，你出現在第一頁的有 ${onPage} 個${ranked.length ? `：${ranked.map((k) => `${esc(k.keyword)}（第 ${k.rank} 名）`).join('、')}` : ''}。</p>${failedKw.length ? `<span class="muted">${failedKw.map(esc).join('、')}無資料（這次系統沒取得名次，不代表不在第一頁）</span>` : ''}</div>
 </div>`;
 
   // ② 目前戰況（原「現在的位置」）：Google 前幾名改成跟網友發問一樣的膠囊，前面放網站小圓標
@@ -140,7 +140,7 @@ export function buildPlanHtml(plan: LinePlan, forum: PlanForumPost[], logos: For
   const pos = section('position', 'AI 搜尋能見度', `我們依你的網站挑了 ${n} 個客人會搜的關鍵字，替你拿去問 AI、查 Google，看有沒有出現你`,
     `${cards}<table><thead><tr><th>關鍵字</th><th>Google 名次</th><th>Google 排在前面的網頁</th>${ENGINES.map((e) => `<th>${e}</th>`).join('')}</tr></thead><tbody>${kws
       .map((k) => `<tr><td class="b">${esc(k.keyword)}</td><td class="nowrap"><span class="st ${typeof k.rank === 'number' ? 'y' : k.rank === 'failed' ? 'na' : 'n'}">${rankText(k.rank)}</span></td><td class="tops">${topsHtml(k.top)}</td>${k.ai.map((a) => aiCell(a.state)).join('')}</tr>`)
-      .join('')}${askedHtml(plan.asked ?? [])}</tbody></table>`, SEC_ICON.position, '#2a78d6');
+      .join('')}${askedHtml(plan.asked ?? [])}</tbody></table><p class="muted">${NO_DATA_NOTE}</p>`, SEC_ICON.position, '#2a78d6');
 
   // ① 品牌作戰方略（原「大方向」）：12-09 小積木要一打開就先看到，名字要一看就懂；每條一張圖示卡，文字保留完整
   const dirs = plan.directions?.length
@@ -177,18 +177,27 @@ export function buildPlanHtml(plan: LinePlan, forum: PlanForumPost[], logos: For
     }
   };
   const pageLabel = (url: string, ts: LinePlan['todos']) => names.get(url) ?? (otherSite(url) ? `外部媒體（${otherSite(url)}）` : pagePath(url) === '首頁' ? '首頁' : ts[0]?.line && ts[0].line !== '全部' ? `${ts[0].line}的頁` : pagePath(url));
+  // 12-09 小積木：頁卡的空白文件圖示「沒 icon」→ 放那個網站的小 Logo（自己的頁就是自家 Logo）
+  const pageIcon = (url: string) => {
+    let host = '';
+    try {
+      host = new URL(url).hostname;
+    } catch {}
+    const fav = FAVICONS[host] ?? FAVICONS[host.replace(/^www\./, '')] ?? FAVICONS[`www.${host}`];
+    return fav ? `<span class="mark fav big"><img src="${fav}" alt="" width="22" height="22"></span>` : `<span class="ring xs"><svg viewBox="0 0 48 48" width="20" height="20" aria-hidden="true"><path d="M12 6h17l7 7v29H12zM29 6v7h7" ${ST}/></svg></span>`;
+  };
   const prio = (p: string) => PRIORITY[p] ?? [p, 'lo'];
   const roleChip = (r: string) => `<span class="role">${ROLE_ICON[r] ? `<svg viewBox="0 0 48 48" width="16" height="16" aria-hidden="true">${ROLE_ICON[r]}</svg>` : ''}${esc(r)}</span>`;
   const legend = `<p class="legend">${Object.values(PRIORITY).map(([l, c]) => `<span class="tag ${c}">${l}</span>`).join('')}<span class="muted">右邊標的是誰來做：文案（改網頁文字）、公關（對外聯絡媒體）</span></p>`;
   const todos = section('todos', '逐頁修改清單', '照網頁分，點頁名打開那一頁',
     legend +
       [...groups.entries()]
-        .map(([url, ts]) => `<div class="pcard"><h3><span class="ring xs"><svg viewBox="0 0 48 48" width="20" height="20" aria-hidden="true">${otherSite(url) ? SEC_ICON.forum : `<path d="M12 6h17l7 7v29H12zM29 6v7h7" ${ST}/>`}</svg></span>${link(url, `${pageLabel(url, ts)} ↗`)}<small class="muted">${ts.length} 項</small></h3><ul class="todos">${ts
+        .map(([url, ts]) => `<div class="pcard"><h3>${pageIcon(url)}${link(url, `${pageLabel(url, ts)} ↗`)}<small class="muted">${ts.length} 項</small></h3><ul class="todos">${ts
           .map((t) => `<li><span class="tag ${prio(t.priority)[1]}">${prio(t.priority)[0]}</span><div><b>${esc(t.todo)}</b>${t.suggest ? `<p class="muted">建議標題：${esc(t.suggest)}</p>` : ''}</div>${roleChip(t.role)}</li>`)
           .join('')}</ul></div>`)
         .join(''), SEC_ICON.todos, '#1f7a4d');
 
-  const forumSec = section('forum', '網友在問什麼', '照平台分；點標題看原文', planForumHtml(forum, logos, forumAdvice(forum, plan.brand, [...new Set(kws.map((k) => k.line))])), SEC_ICON.forum, '#6550d2');
+  const forumSec = section('forum', '網友在問什麼', '網友在 PTT、Dcard 等論壇問過、跟你產品有關的問題；點標題看原文', planForumHtml(forum, logos, forumAdvice(forum, plan.brand, [...new Set(kws.map((k) => k.line))])), SEC_ICON.forum, '#6550d2');
 
   // ⑥ 跟對手網站比：你 vs 對手勾叉
   const { gaps, strongItems } = rivalSentences(plan);
@@ -235,7 +244,7 @@ ul.todos{list-style:none;margin:0;padding:0}ul.todos li{display:grid;grid-templa
 .kind{background:var(--paper);border-radius:12px;padding:12px 8px;display:flex;flex-direction:column;align-items:center;text-align:center;font-size:14px;font-weight:600}.kind b{font-size:22px;line-height:1.3}.kind small{font-size:13px;font-weight:400;color:var(--ink3)}
 .kind .ring{width:64px;height:64px;margin-bottom:6px}
 ul.bars{list-style:none;margin:10px 0 0;padding:0}ul.bars li{display:flex;align-items:center;gap:10px;padding:5px 0}.sn{width:76px;flex:none;font-size:15px}.bar{flex:1;height:14px}.bar i{display:block;height:100%;border-radius:4px}ul.bars b{width:44px;text-align:right;font-size:15px}
-.mark{display:inline-flex;flex:none;align-items:center;justify-content:center;overflow:hidden;border-radius:50%;color:#fff;font-weight:700}.mark img{display:block}.mark.fav{width:24px;height:24px;background:#fff;border:1px solid var(--line)}.mark.fav.me{border-color:var(--gold)}
+.mark{display:inline-flex;flex:none;align-items:center;justify-content:center;overflow:hidden;border-radius:50%;color:#fff;font-weight:700}.mark img{display:block}.mark.fav{width:24px;height:24px;background:#fff;border:1px solid var(--line)}.mark.fav.big{width:32px;height:32px;border-radius:8px}.mark.fav.me{border-color:var(--gold)}
 .fsite{display:flex;gap:14px;border-top:1px solid var(--line);padding:14px 0}.fsite small{font-weight:400}
 ul.pills{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:8px}.pill{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line);background:var(--paper);border-radius:999px;padding:5px 14px 5px 6px;font-size:15px;text-decoration:none;color:var(--ink)}.pill:hover{border-color:var(--goldInk)}
 .fadv{background:var(--paper);border-radius:12px;padding:14px 16px;margin-bottom:14px}.fadv ol{margin:8px 0 0;padding-left:22px}.fadv>ol>li{padding:8px 0;border-top:1px solid var(--line)}.fadv>ol>li:first-child{border:0}.fadv p{margin:2px 0 0;color:var(--ink2);font-size:15px}

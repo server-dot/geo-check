@@ -174,7 +174,15 @@ async function fetchViaBrightData(question: string, origin: string): Promise<Goo
 export type GoogleAioResult = { status: 'present'; answer: VisibilityAnswer } | { status: 'absent' } | null;
 
 // null＝查不了（沒 key、額度用完、逾時）；absent＝Google 這題真的沒給 AI 摘要
+// 12-09 ALL IN「乳清蛋白推薦」「植物蛋白粉」瀏覽器搜明明有 AI 摘要，兩條管道都沒拿到 → 拿不到就等一下整套再試一次
 export async function fetchGoogleAio(question: string, origin: string): Promise<GoogleAioResult> {
+  const first = await fetchGoogleAioOnce(question, origin);
+  if (first !== null) return first;
+  await new Promise((r) => setTimeout(r, 15_000));
+  return fetchGoogleAioOnce(question, origin);
+}
+
+async function fetchGoogleAioOnce(question: string, origin: string): Promise<GoogleAioResult> {
   const bd = await fetchViaBrightData(question, origin);
   if (bd !== undefined) return bd;
   const key = process.env.SERPAPI_KEY;

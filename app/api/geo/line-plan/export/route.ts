@@ -10,6 +10,14 @@ import { buildPlanHtml, type ForumLogos } from '@/lib/line-plan-html';
 import { FORUM_SITES, askedRows, planForum } from '@/lib/line-plan-view';
 
 // 平台真 Logo 塞進檔案（data: 網址），離線打開也看得到；12-09 之前沒傳，下載版只剩字母圓圈
+const hostOf = (u: string) => {
+  try {
+    return new URL(u).hostname;
+  } catch {
+    return '';
+  }
+};
+
 async function forumLogos(): Promise<ForumLogos> {
   const out: ForumLogos = {};
   for (const { logo } of Object.values(FORUM_SITES)) {
@@ -32,7 +40,7 @@ export async function GET(req: NextRequest) {
   const name = `${plan.brand}_作戰清單_${plan.checkedAt.slice(0, 10)}`;
   const disp = (ext: string) => `attachment; filename="plan.${ext}"; filename*=UTF-8''${encodeURIComponent(`${name}.${ext}`)}`;
   if (req.nextUrl.searchParams.get('format') === 'html')
-    return new NextResponse(buildPlanHtml(plan, forum, await forumLogos(), await fetchFavicons(plan.keywords.flatMap((k) => k.top.map((t) => t.domain)))), { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Content-Disposition': disp('html'), 'Cache-Control': 'no-store' } });
+    return new NextResponse(buildPlanHtml(plan, forum, await forumLogos(), await fetchFavicons([...plan.keywords.flatMap((k) => k.top.map((t) => t.domain)), ...plan.todos.map((t) => hostOf(t.url))])), { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Content-Disposition': disp('html'), 'Cache-Control': 'no-store' } });
   const buf = await buildPlanWorkbook(plan, forum);
   return new NextResponse(new Uint8Array(buf), { headers: { 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': disp('xlsx'), 'Cache-Control': 'no-store' } });
 }
