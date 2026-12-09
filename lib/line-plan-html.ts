@@ -1,6 +1,5 @@
 import type { LinePlan } from './line-plan-types';
-import { pageName } from './line-plan-types';
-import { AI_TEXT, FORUM_KINDS, FORUM_SITES, cleanForumTitle, forumAdvice, forumKind, type ForumAdvice, pagePath, rankText, fallbackPageName, pageKind, uniqueLabels, NO_DATA_NOTE, RIVAL_LEGEND, RIVAL_MARK_TEXT, rivalMatrix, type RivalMark, topHref, topSplit, topTitle, type PlanForumPost, type TopHit } from './line-plan-view';
+import { AI_TEXT, FORUM_KINDS, FORUM_SITES, cleanForumTitle, forumAdvice, forumKind, type ForumAdvice, pagePath, rankText, fallbackPageName, pageKind, samePage, cleanPageName, uniqueLabels, NO_DATA_NOTE, RIVAL_LEGEND, RIVAL_MARK_TEXT, rivalMatrix, type RivalMark, topHref, topSplit, topTitle, type PlanForumPost, type TopHit } from './line-plan-view';
 
 // 作戰清單「下載報告（HTML）」：一個檔案就能打開，不用登入、不連我們的網站。
 // 12-02 小積木：用戶可以選報告版（HTML）或 Excel。報告版「多點圖、不要細節到太誇張」：
@@ -154,9 +153,9 @@ export function buildPlanHtml(plan: LinePlan, forum: PlanForumPost[], logos: For
     : '';
 
   // ③ 逐頁修改清單（原「改善細項」）
-  const names = new Map(plan.pageWords.filter((w) => w.currentTitle).map((w) => [w.url, pageName({ title: w.currentTitle, url: w.url })]));
+  const names = new Map(plan.pageWords.filter((w) => w.currentTitle).map((w) => [samePage(w.url), cleanPageName(w.currentTitle, w.url, plan.brand)]));
   // 下載時另外抓到的頁名（存檔沒標題的頁）
-  for (const [u, t] of Object.entries(pageTitles)) if (!names.has(u.replace(/\/+$/, ''))) names.set(u.replace(/\/+$/, ''), pageName({ title: t, url: u }));
+  for (const [u, t] of Object.entries(pageTitles)) if (!names.has(samePage(u))) names.set(samePage(u), cleanPageName(t, u, plan.brand));
   const groups = new Map<string, LinePlan['todos']>();
   // 「https://x.com」跟「https://x.com/」是同一頁
   // 12-09 小積木：媒體那條是一串網域（還重複）看不懂 → 抽出來另做一張卡
@@ -168,7 +167,7 @@ export function buildPlanHtml(plan: LinePlan, forum: PlanForumPost[], logos: For
   const BRAND = '__brand';
   for (const t of merged.filter((x) => x.category !== '媒體曝光')) {
     // 品牌整體的（AI 講的缺點）不是哪一頁的事，不要掛在首頁底下
-    const k = t.line === '品牌整體' ? BRAND : t.url.replace(/\/+$/, '');
+    const k = t.line === '品牌整體' ? BRAND : samePage(t.url);
     groups.set(k, [...(groups.get(k) ?? []), t]);
   }
   // 讀不到標題的頁（91APP 的頁面靠網頁程式畫）：用產品線名稱叫它，不要只秀一串數字

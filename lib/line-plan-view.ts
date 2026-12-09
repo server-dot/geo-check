@@ -1,4 +1,4 @@
-import type { AskedRow, LinePlan } from './line-plan-types';
+import { pageName, type AskedRow, type LinePlan } from './line-plan-types';
 import type { RealQuestionSource } from './geo-real-questions';
 
 // 作戰清單畫面、下載的 HTML、Excel 共用的整理規則（不叫 AI、不花錢）。
@@ -142,6 +142,14 @@ export const pagePath = (u: string) => {
 };
 // 12-09 小積木：「查詢失敗」客戶看了像壞掉 → 改「這次沒查到」
 // 12-09 再改：「這次沒查到」會被讀成「查了沒有你」→ 我們沒拿到資料一律「無資料」（表格下加說明）；Google 真的沒給 AI 摘要另外寫
+// 同一頁的不同寫法（結尾斜線、/zh-TW 語系前綴）當同一頁，不要拆成兩張卡
+export const samePage = (u: string) => u.replace(/\/+$/, '').replace(/^(https?:\/\/[^/]+)\/(zh-tw|zh-hant|zh-hk|zh-cn|zh|en|en-us)(?=\/|$)/i, '$1');
+// 頁名：拿掉後面的品牌名（「水解乳清蛋白 ALL IN 乳清」→「水解乳清蛋白」）
+export const cleanPageName = (title: string, url: string, brand: string) => {
+  const n = pageName({ title, url });
+  const i = brand ? n.toLowerCase().indexOf(brand.toLowerCase()) : -1;
+  return i > 0 ? n.slice(0, i).replace(/[\s\-–—:：]+$/, '') : n;
+};
 // 12-09 小積木：「營養補給品的頁」很怪 → 看網址說是哪種頁（產品頁、分類頁、文章、常見問題頁）
 export const pageKind = (u: string) => {
   let path = '';

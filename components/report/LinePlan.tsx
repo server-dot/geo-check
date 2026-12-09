@@ -4,8 +4,8 @@
 // 要按「產生作戰清單」才跑（12-04 起不自動跑）；也能自己選產品線 → 待辦清單＋下載報告（HTML）或 Excel。邏輯在 lib/line-plan.ts。
 
 import { useEffect, useState } from "react";
-import { MAX_LINE_KEYWORDS, MAX_NAMED_RIVALS, estimateUsd, type LineCandidate, type LinePlan as BasePlan, pageName } from "@/lib/line-plan-types";
-import { AI_TEXT, cleanForumTitle, forumAdvice, pagePath, rankText, fallbackPageName, pageKind, uniqueLabels, RIVAL_LEGEND, RIVAL_MARK_TEXT, rivalMatrix, topHref, type RivalMark, topSplit, topTitle, type PlanForumPost, type TopHit } from "@/lib/line-plan-view";
+import { MAX_LINE_KEYWORDS, MAX_NAMED_RIVALS, estimateUsd, type LineCandidate, type LinePlan as BasePlan } from "@/lib/line-plan-types";
+import { AI_TEXT, cleanForumTitle, forumAdvice, pagePath, rankText, fallbackPageName, pageKind, samePage, cleanPageName, uniqueLabels, RIVAL_LEGEND, RIVAL_MARK_TEXT, rivalMatrix, topHref, type RivalMark, topSplit, topTitle, type PlanForumPost, type TopHit } from "@/lib/line-plan-view";
 import { ForumBoard } from "./ForumTags";
 
 type Plan = BasePlan & { forumPosts?: PlanForumPost[] };
@@ -141,13 +141,13 @@ function Section({ title, note, children }: { title: string; note?: string; chil
 }
 
 function TodoGroups({ plan }: { plan: Plan }) {
-  const names = new Map(plan.pageWords.filter((w) => w.currentTitle).map((w) => [w.url, pageName({ title: w.currentTitle, url: w.url })]));
+  const names = new Map(plan.pageWords.filter((w) => w.currentTitle).map((w) => [samePage(w.url), cleanPageName(w.currentTitle, w.url, plan.brand)]));
   // 讀不到標題的頁（91APP 的頁面靠網頁程式畫）：用產品線名稱叫它，不要只秀一串數字
   const pageLabel = (url: string, ts: Plan["todos"]) => names.get(url) ?? (pagePath(url) === "首頁" ? "首頁" : fallbackPageName(url, ts[0]));
   const groups = new Map<string, Plan["todos"]>();
   // 「https://x.com」跟「https://x.com/」是同一頁
   for (const t of plan.todos) {
-    const k = t.url.replace(/\/+$/, "");
+    const k = samePage(t.url);
     groups.set(k, [...(groups.get(k) ?? []), t]);
   }
   const labels = uniqueLabels([...groups.entries()], pageLabel);
