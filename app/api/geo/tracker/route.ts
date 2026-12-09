@@ -6,7 +6,8 @@ import { askPickedQuestions } from '@/lib/geo-recommend-ask';
 import { buildGeoTracker, type GeoTracker } from '@/lib/geo-tracker';
 import { selfShortName } from '@/lib/geo-sentiment';
 import { recheckNamedSelf, type RecommendVisibility } from '@/lib/geo-recommend-visibility';
-import { rewriteBrandlessQuestions } from '@/lib/geo-brandless';
+import { rewriteBrandlessQuestions, merge } from '@/lib/geo-brandless';
+import { runRecommendVisibility } from '@/lib/geo-recommend-visibility';
 
 // GEO 進度表（12-08，公司帳號）：一次問最多 60 題（可以有問到品牌本身的題），在背景跑，前端輪詢 GET。
 // 跑完同時更新整份報告的推薦題結果（recommendVisibility）和進度表（geoTracker）。
@@ -75,6 +76,40 @@ export async function POST(req: NextRequest) {
   for (const q of Array.isArray(body.questions) ? body.questions : []) {
     const t = typeof q === 'string' ? q.trim().replace(/\s+/g, ' ') : '';
     if (t.length >= 4 && t.length <= 120 && !questions.includes(t)) questions.push(t);
+  }
+  // 換題（12-09）：只把指定的幾題換成新題目重問，其他題沿用；[{from:原題, to:新題}]
+  const swaps = Array.isArray((body as { replace?: unknown }).replace) ? ((body as { replace: unknown[] }).replace as { from?: unknown; to?: unknown }[]) : [];
+  if (swaps.length) {
+    const rv0 = recheckNamedSelf({ recommendVisibility: data.recommendVisibility, url: data.url }).recommendVisibility;
+    if (!rv0?.questions?.length) return NextResponse.json({ error: '這份報告還沒問過 AI' }, { status: 400 });
+    const repl = new Map<number, string>();
+    for (const w of swaps) {
+      const i = rv0.questions.findIndex((q) => q.question === w.from);
+      const to = typeof w.to === 'string' ? w.to.trim() : '';
+      if (i >= 0 && to.length >= 4 && to.length <= 120 && !rv0.questions.some((q) => q.question === to)) repl.set(i, to);
+    }
+    if (!repl.size || repl.size > 20) return NextResponse.json({ error: '要換的題目對不上' }, { status: 400 });
+    const origin0 = ctx?.origin ?? new URL(data.url).origin;
+    const about0 = [input.title, input.description, input.preview?.slice(0, 300)].filter(Boolean).join('\n');
+    const st: RunState = { step: `換 ${repl.size} 題重問…` };
+    running.set(k, st);
+    void (async () => {
+      const rv2 = await runRecommendVisibility(input, origin0, [...repl.values()].map((question) => ({ question, origin: 'custom' as const })), (x) => (st.step = x));
+      if (!rv2) throw new Error('問 AI 失敗');
+      const merged = merge(rv0, rv2, repl);
+      const notes = [...repl].filter(([, q]) => merged.questions.some((x) => x.question === q)).map(([i, q]) => `第 ${i + 1} 題「${rv0.questions[i].question}」換成「${q}」`);
+      const rv = { ...merged, brandlessNotes: [...(rv0.brandlessNotes ?? []), ...notes] };
+      const tracker = await buildGeoTracker(rv, origin0, selfShortName(input.brandName), ctx?.pages ?? [], about0, apiKey, (x) => (st.step = x));
+      await r.save({ recommendVisibility: rv, geoTracker: tracker });
+      st.rv = rv;
+      st.tracker = tracker;
+    })()
+      .catch((e) => {
+        console.error('geo-tracker replace', jobId, e);
+        st.error = '跑到一半出錯了，請稍後再試。';
+      })
+      .finally(() => setTimeout(() => running.get(k) === st && running.delete(k), 30 * 60_000));
+    return NextResponse.json({ ok: true, replaced: repl.size });
   }
   if (rebuild) {
     // 不重問 AI（回答沒提到任何品牌的題除外，那幾題改寫重問），用已經問過的回答重算進度表（重新分出問到品牌的題、核對品牌資訊、起草建議），約 US$0.3
