@@ -5,7 +5,7 @@
 
 import { useEffect, useState } from "react";
 import { MAX_LINE_KEYWORDS, MAX_NAMED_RIVALS, estimateUsd, type LineCandidate, type LinePlan as BasePlan, pageName } from "@/lib/line-plan-types";
-import { AI_TEXT, cleanForumTitle, forumAdvice, pagePath, rankText, RIVAL_LEGEND, RIVAL_MARK_TEXT, rivalMatrix, topHref, type RivalMark, topSplit, topTitle, type PlanForumPost, type TopHit } from "@/lib/line-plan-view";
+import { AI_TEXT, cleanForumTitle, forumAdvice, pagePath, rankText, fallbackPageName, uniqueLabels, RIVAL_LEGEND, RIVAL_MARK_TEXT, rivalMatrix, topHref, type RivalMark, topSplit, topTitle, type PlanForumPost, type TopHit } from "@/lib/line-plan-view";
 import { ForumBoard } from "./ForumTags";
 
 type Plan = BasePlan & { forumPosts?: PlanForumPost[] };
@@ -143,19 +143,20 @@ function Section({ title, note, children }: { title: string; note?: string; chil
 function TodoGroups({ plan }: { plan: Plan }) {
   const names = new Map(plan.pageWords.filter((w) => w.currentTitle).map((w) => [w.url, pageName({ title: w.currentTitle, url: w.url })]));
   // 讀不到標題的頁（91APP 的頁面靠網頁程式畫）：用產品線名稱叫它，不要只秀一串數字
-  const pageLabel = (url: string, ts: Plan["todos"]) => names.get(url) ?? (pagePath(url) === "首頁" ? "首頁" : ts[0]?.line && ts[0].line !== "全部" ? `${ts[0].line}的頁` : pagePath(url));
+  const pageLabel = (url: string, ts: Plan["todos"]) => names.get(url) ?? (pagePath(url) === "首頁" ? "首頁" : fallbackPageName(url, ts[0]));
   const groups = new Map<string, Plan["todos"]>();
   // 「https://x.com」跟「https://x.com/」是同一頁
   for (const t of plan.todos) {
     const k = t.url.replace(/\/+$/, "");
     groups.set(k, [...(groups.get(k) ?? []), t]);
   }
+  const labels = uniqueLabels([...groups.entries()], pageLabel);
   return (
     <div className="space-y-5">
       {[...groups.entries()].map(([url, ts]) => (
         <div key={url}>
           <a href={url} target="_blank" rel="noopener noreferrer" className="report-table-link text-[16px] font-bold">
-            {pageLabel(url, ts)} ↗
+            {labels.get(url) ?? pageLabel(url, ts)} ↗
           </a>
           <ul className="mt-1.5 divide-y divide-line">
             {ts.map((t, i) => (

@@ -1,6 +1,6 @@
 import type { LinePlan } from './line-plan-types';
 import { pageName } from './line-plan-types';
-import { AI_TEXT, FORUM_KINDS, FORUM_SITES, cleanForumTitle, forumAdvice, forumKind, type ForumAdvice, pagePath, rankText, NO_DATA_NOTE, RIVAL_LEGEND, RIVAL_MARK_TEXT, rivalMatrix, type RivalMark, topHref, topSplit, topTitle, type PlanForumPost, type TopHit } from './line-plan-view';
+import { AI_TEXT, FORUM_KINDS, FORUM_SITES, cleanForumTitle, forumAdvice, forumKind, type ForumAdvice, pagePath, rankText, fallbackPageName, uniqueLabels, NO_DATA_NOTE, RIVAL_LEGEND, RIVAL_MARK_TEXT, rivalMatrix, type RivalMark, topHref, topSplit, topTitle, type PlanForumPost, type TopHit } from './line-plan-view';
 
 // 作戰清單「下載報告（HTML）」：一個檔案就能打開，不用登入、不連我們的網站。
 // 12-02 小積木：用戶可以選報告版（HTML）或 Excel。報告版「多點圖、不要細節到太誇張」：
@@ -184,7 +184,7 @@ export function buildPlanHtml(plan: LinePlan, forum: PlanForumPost[], logos: For
       return '';
     }
   };
-  const pageLabel = (url: string, ts: LinePlan['todos']) => names.get(url) ?? (otherSite(url) ? `外部媒體（${otherSite(url)}）` : pagePath(url) === '首頁' ? '首頁' : ts[0]?.line && ts[0].line !== '全部' ? `${ts[0].line}的頁` : pagePath(url));
+  const pageLabel = (url: string, ts: LinePlan['todos']) => names.get(url) ?? (otherSite(url) ? `外部媒體（${otherSite(url)}）` : pagePath(url) === '首頁' ? '首頁' : fallbackPageName(url, ts[0]));
   const roleChip = (r: string) => `<span class="role">${ROLE_ICON[r] ? `<svg viewBox="0 0 48 48" width="16" height="16" aria-hidden="true">${ROLE_ICON[r]}</svg>` : ''}${esc(r)}</span>`;
   // 寫過對手、還沒寫你的媒體／部落客文章：每篇一顆膠囊（網站小 Logo＋寫了誰），點了開那篇
   const mediaTodo = plan.todos.find((t) => t.category === '媒體曝光');
@@ -213,10 +213,11 @@ export function buildPlanHtml(plan: LinePlan, forum: PlanForumPost[], logos: For
   };
   const prio = (p: string) => PRIORITY[p] ?? [p, 'lo'];
   const legend = `<p class="legend">${Object.values(PRIORITY).map(([l, c]) => `<span class="tag ${c}">${l}</span>`).join('')}<span class="muted">右邊標的是誰來做：文案（改網頁文字）、公關（聯絡媒體）、法規（確認廣告用語）</span></p>`;
+  const labels = uniqueLabels([...groups.entries()], pageLabel);
   const todos = section('todos', '逐頁修改清單', '照網頁分，點頁名打開那一頁',
     legend +
       [...groups.entries()]
-        .map(([url, ts]) => `<div class="pcard"><h3>${url === BRAND ? 'AI 講到的缺點（不限哪一頁）' : link(url, `${pageLabel(url, ts)} ↗`)}<small class="muted">${ts.length} 項</small></h3><ul class="todos">${ts
+        .map(([url, ts]) => `<div class="pcard"><h3>${url === BRAND ? 'AI 講到的缺點（不限哪一頁）' : link(url, `${labels.get(url) ?? pageLabel(url, ts)} ↗`)}<small class="muted">${ts.length} 項</small></h3><ul class="todos">${ts
           .map((t) => `<li><span class="tag ${prio(t.priority)[1]}">${prio(t.priority)[0]}</span><div>${todoBody(t)}${t.suggest ? `<p class="muted">建議標題：${esc(t.suggest)}</p>` : ''}</div>${roleChip(t.role)}</li>`)
           .join('')}</ul></div>`)
         .join('') + mediaCard, SEC_ICON.todos, '#1f7a4d');

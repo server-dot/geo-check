@@ -142,6 +142,27 @@ export const pagePath = (u: string) => {
 };
 // 12-09 小積木：「查詢失敗」客戶看了像壞掉 → 改「這次沒查到」
 // 12-09 再改：「這次沒查到」會被讀成「查了沒有你」→ 我們沒拿到資料一律「無資料」（表格下加說明）；Google 真的沒給 AI 摘要另外寫
+// 12-09 小積木：「營養補給品的頁」很怪 → 看網址說是哪種頁（產品頁、分類頁、文章、常見問題頁）
+export const pageKind = (u: string) => {
+  let path = '';
+  try {
+    path = decodeURIComponent(new URL(u).pathname).toLowerCase();
+  } catch {}
+  if (/\/(faq|qa)(\/|$)|常見問題/.test(path)) return '常見問題頁';
+  if (/\/products?\//.test(path)) return '產品頁';
+  if (/\/(collections?|categor(y|ies)|catalog|shop)\b/.test(path)) return '分類頁';
+  if (/\/(blogs?|posts?|articles?|news|column)\b/.test(path)) return '文章';
+  return '頁面';
+};
+// 讀不到標題的頁：產品線＋頁種（營養補給品分類頁）；同名的再補負責的關鍵字分開（植物蛋白分類頁（大豆蛋白））
+export const fallbackPageName = (url: string, t?: { keyword: string; line: string }) =>
+  t && t.line && t.line !== '全部' ? `${t.line}${pageKind(url)}` : pagePath(url);
+export function uniqueLabels<T extends { keyword: string }>(groups: [string, T[]][], label: (url: string, ts: T[]) => string): Map<string, string> {
+  const raw = groups.map(([url, ts]) => [url, label(url, ts), ts[0]?.keyword ?? ''] as const);
+  const n = new Map<string, number>();
+  for (const [, l] of raw) n.set(l, (n.get(l) ?? 0) + 1);
+  return new Map(raw.map(([url, l, kw]) => [url, (n.get(l) ?? 0) > 1 && kw && kw !== '—' ? `${l}（${kw}）` : l]));
+}
 export const rankText = (r: number | null | 'failed') => (r === 'failed' ? '無資料' : r === null ? '第一頁沒有' : `第 ${r} 名`);
 export const AI_TEXT = { named: '✓ 有推', not: '✗ 沒推', failed: '無資料', absent: '沒出 AI 摘要' } as const;
 export const NO_DATA_NOTE = '無資料：這次系統沒取得結果，不代表沒有你。沒出 AI 摘要：Google 這次搜尋沒有顯示 AI 摘要。';
