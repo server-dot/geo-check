@@ -266,7 +266,7 @@ export function buildPlanHtml(plan: LinePlan, forum: PlanForumPost[], logos: For
 <style>
 :root{--paper:#f6f5ef;--card:#fff;--ink:#303c54;--ink2:#4a5468;--ink3:#5f6a80;--line:#dcdfe6;--gold:#fcb418;--goldInk:#8a5a05;--ok:#1f7a4d;--warn:#96590a;--fail:#b8342c}
 *{box-sizing:border-box;min-width:0}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.65 -apple-system,"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif}
-main{max-width:1000px;margin:0 auto;padding:40px 20px 64px}
+main{margin:0;padding:40px 48px 64px}
 header{border-bottom:4px solid var(--gold);padding-bottom:16px;margin-bottom:20px}header h1{margin:0;font-size:30px;line-height:1.2}header p{margin:6px 0 0;color:var(--ink3)}
 section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px;margin-bottom:18px}
 .h{display:flex;align-items:center;gap:12px;margin-bottom:14px}.h h2{margin:0;font-size:21px;line-height:1.3}.h div>span{color:var(--ink3);font-size:14px}
