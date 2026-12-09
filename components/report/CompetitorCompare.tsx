@@ -140,8 +140,9 @@ function Plot({ map, selfName, pick, onPick }: { map: FittedMap; selfName: strin
       <clipPath id={clip}>
         <rect x={PAD} y={PAD} width={inner} height={inner} />
       </clipPath>
-      {!map.fitY && <line x1={PAD} y1={mid} x2={SIZE - PAD} y2={mid} stroke="var(--line)" />}
-      {!map.fitX && <line x1={mid} y1={PAD} x2={mid} y2={SIZE - PAD} stroke="var(--line)" />}
+      {/* 12-09 小積木：直的中線不見了 → 兩條中線都留，四個象限才看得出來（放大／等距排開後中線＝這群品牌的中間） */}
+      <line x1={PAD} y1={mid} x2={SIZE - PAD} y2={mid} stroke="var(--line)" />
+      <line x1={mid} y1={PAD} x2={mid} y2={SIZE - PAD} stroke="var(--line)" />
       <rect x={PAD} y={PAD} width={inner} height={inner} fill="none" stroke="var(--line)" />
       <text x={PAD} y={SIZE - PAD + 22} className={axisText}>← {map.x.low}</text>
       <text x={SIZE - PAD} y={SIZE - PAD + 22} textAnchor="end" className={axisText}>{map.x.high} →</text>
