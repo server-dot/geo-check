@@ -1,17 +1,19 @@
 import { askJson, parseJson, runRecommendVisibility, type RecommendInput, type RecommendVisibility, type RecommendedName } from './geo-recommend-visibility';
 
-// 12-09 小積木：三家 AI 回答「一個品牌都沒提到」的題目，代表問法太像知識問答（「私密處常常癢跟清潔有關係嗎」），
+// 12-09 小積木：AI 回答「一個品牌都沒提到」的題目，代表問法太像知識問答（「私密處常常癢跟清潔有關係嗎」），
 // 量不出 AI 會不會推你。這種題改寫成「推薦產品／品牌比較」的問法重問一次，換掉原題（原題留在 rewrittenFrom）。
+// 第一版要三家都沒品牌才改，Relove 還有 7 題是某一家沒提到任何品牌，小積木說還是太多 → 改成任何一家沒提到就改。
+// 已經改寫過的題不再改（只改一輪，不然會一直重問花錢）。
 
-// 一般題（題目沒寫品牌名）裡，所有回答都沒點名任何品牌（通路不算）、也沒寫到你的題目
+// 一般題（題目沒寫品牌名）裡，有任何一家 AI 的回答沒點名任何品牌（通路不算）、也沒寫到你的題目
 export function brandlessQuestions(rv: RecommendVisibility): number[] {
   const named = new Set(rv.names.filter((n) => n.kind !== 'channel').flatMap((n) => n.answers ?? []));
   const out: number[] = [];
   let idx = 0;
   rv.questions.forEach((q, qi) => {
     const ids = q.results.map(() => idx++);
-    if (q.aboutBrand || !q.results.length) return;
-    if (ids.every((i) => !named.has(i)) && q.results.every((r) => !r.namedSelf)) out.push(qi);
+    if (q.aboutBrand || q.rewrittenFrom || !q.results.length) return;
+    if (ids.some((i, k) => !named.has(i) && !q.results[k].namedSelf)) out.push(qi);
   });
   return out;
 }
@@ -19,9 +21,9 @@ export function brandlessQuestions(rv: RecommendVisibility): number[] {
 async function rewriteQuestions(questions: string[], about: string, apiKey: string): Promise<string[]> {
   const prompt = `這個網站在賣：${about.slice(0, 400)}
 
-下面這些題目拿去問 AI，三家 AI 的回答都沒有提到任何品牌或產品（題目太像知識問答）。
-把每題改成會讓 AI 推薦產品、或比較品牌的問法：
-- 保留原本的症狀、情境、需求，改成「有推薦的…嗎」「哪幾個牌子的…比較好」這類。
+下面這些題目拿去問 AI，有 AI 的回答沒有提到任何品牌或產品（題目太像知識問答，或問得不夠直接）。
+把每題改成會讓 AI 直接點名產品或品牌的問法：
+- 保留原本的症狀、情境、需求，改成「有哪些牌子的…推薦」「哪幾款…比較好用」這類，要明確問到品牌或產品。
 - 不要寫出任何品牌名，30 字內，像網友會打的口語。
 
 ${questions.map((q, i) => `(${i}) ${q}`).join('\n')}
