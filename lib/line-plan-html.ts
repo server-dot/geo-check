@@ -1,6 +1,6 @@
 import type { LinePlan } from './line-plan-types';
 import { pageName } from './line-plan-types';
-import { AI_TEXT, FORUM_KINDS, FORUM_SITES, cleanForumTitle, forumAdvice, forumKind, type ForumAdvice, pagePath, rankText, fallbackPageName, uniqueLabels, NO_DATA_NOTE, RIVAL_LEGEND, RIVAL_MARK_TEXT, rivalMatrix, type RivalMark, topHref, topSplit, topTitle, type PlanForumPost, type TopHit } from './line-plan-view';
+import { AI_TEXT, FORUM_KINDS, FORUM_SITES, cleanForumTitle, forumAdvice, forumKind, type ForumAdvice, pagePath, rankText, fallbackPageName, pageKind, uniqueLabels, NO_DATA_NOTE, RIVAL_LEGEND, RIVAL_MARK_TEXT, rivalMatrix, type RivalMark, topHref, topSplit, topTitle, type PlanForumPost, type TopHit } from './line-plan-view';
 
 // 作戰清單「下載報告（HTML）」：一個檔案就能打開，不用登入、不連我們的網站。
 // 12-02 小積木：用戶可以選報告版（HTML）或 Excel。報告版「多點圖、不要細節到太誇張」：
@@ -216,10 +216,12 @@ export function buildPlanHtml(plan: LinePlan, forum: PlanForumPost[], logos: For
   const prio = (p: string) => PRIORITY[p] ?? [p, 'lo'];
   const legend = `<p class="legend">${Object.values(PRIORITY).map(([l, c]) => `<span class="tag ${c}">${l}</span>`).join('')}<span class="muted">右邊標的是誰來做：文案（改網頁文字）、公關（聯絡媒體）、法規（確認廣告用語）</span></p>`;
   const labels = uniqueLabels([...groups.entries()], pageLabel);
+  // 12-09 小積木：只有頁名看不出是哪種頁 → 後面標「分類頁／產品頁／文章」
+  const kindChip = (url: string) => (otherSite(url) || pagePath(url) === '首頁' || url === BRAND ? '' : `<span class="chip line">${pageKind(url)}</span>`);
   const todos = section('todos', '逐頁修改清單', '照網頁分，點頁名打開那一頁',
     legend +
       [...groups.entries()]
-        .map(([url, ts]) => `<div class="pcard"><h3>${url === BRAND ? 'AI 講到的缺點（不限哪一頁）' : link(url, `${labels.get(url) ?? pageLabel(url, ts)} ↗`)}<small class="muted">${ts.length} 項</small></h3><ul class="todos">${ts
+        .map(([url, ts]) => `<div class="pcard"><h3>${url === BRAND ? 'AI 講到的缺點（不限哪一頁）' : link(url, `${labels.get(url) ?? pageLabel(url, ts)} ↗`)}${kindChip(url)}<small class="muted">${ts.length} 項</small></h3><ul class="todos">${ts
           .map((t) => `<li><span class="tag ${prio(t.priority)[1]}">${prio(t.priority)[0]}</span><div>${todoBody(t)}${t.suggest ? `<p class="muted">建議標題：${esc(t.suggest)}</p>` : ''}</div>${roleChip(t.role)}</li>`)
           .join('')}</ul></div>`)
         .join('') + mediaCard, SEC_ICON.todos, '#1f7a4d');

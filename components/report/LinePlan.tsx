@@ -5,7 +5,7 @@
 
 import { useEffect, useState } from "react";
 import { MAX_LINE_KEYWORDS, MAX_NAMED_RIVALS, estimateUsd, type LineCandidate, type LinePlan as BasePlan, pageName } from "@/lib/line-plan-types";
-import { AI_TEXT, cleanForumTitle, forumAdvice, pagePath, rankText, fallbackPageName, uniqueLabels, RIVAL_LEGEND, RIVAL_MARK_TEXT, rivalMatrix, topHref, type RivalMark, topSplit, topTitle, type PlanForumPost, type TopHit } from "@/lib/line-plan-view";
+import { AI_TEXT, cleanForumTitle, forumAdvice, pagePath, rankText, fallbackPageName, pageKind, uniqueLabels, RIVAL_LEGEND, RIVAL_MARK_TEXT, rivalMatrix, topHref, type RivalMark, topSplit, topTitle, type PlanForumPost, type TopHit } from "@/lib/line-plan-view";
 import { ForumBoard } from "./ForumTags";
 
 type Plan = BasePlan & { forumPosts?: PlanForumPost[] };
@@ -158,6 +158,7 @@ function TodoGroups({ plan }: { plan: Plan }) {
           <a href={url} target="_blank" rel="noopener noreferrer" className="report-table-link text-[16px] font-bold">
             {labels.get(url) ?? pageLabel(url, ts)} ↗
           </a>
+          {pagePath(url) !== "首頁" && <span className="ml-2 rounded bg-[#eef0f4] px-2 py-0.5 text-[13px] text-ink2">{pageKind(url)}</span>}
           <ul className="mt-1.5 divide-y divide-line">
             {ts.map((t, i) => (
               <li key={i} className="grid grid-cols-[52px_1fr_auto] items-baseline gap-x-3 py-2">
