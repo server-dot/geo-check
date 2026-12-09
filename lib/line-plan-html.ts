@@ -224,12 +224,13 @@ export function buildPlanHtml(plan: LinePlan, forum: PlanForumPost[], logos: For
   const forumSec = section('forum', '網友在問什麼', '網友在 PTT、Dcard 等論壇問過、跟你產品有關的問題；點標題看原文', planForumHtml(forum, logos, forumAdvice(forum, plan.brand, [...new Set(kws.map((k) => k.line))])), SEC_ICON.forum, '#6550d2');
 
   // ⑥ 跟對手網站比：你 vs 對手勾叉
-  const { gaps, strongItems } = rivalSentences(plan);
-  const rivals = gaps.length || strongItems.length
-    ? section('rivals', '跟對手網站比', '✓ 有、✗ 沒有；對手名字點了開他那頁',
-        `<div class="vs">${gaps
-          .map((g) => `<div class="vrow"><span class="item">${esc(g.item)}</span><span class="me n">你 ✗</span><span class="them">${g.who.map((w) => `<span class="y">✓ ${link(w.url, w.name)}</span>`).join('')}</span></div>`)
-          .join('')}${strongItems.map((it) => `<div class="vrow"><span class="item">${esc(it)}</span><span class="me y">你 ✓</span><span class="them muted">對手大多沒有</span></div>`).join('')}</div>`, SEC_ICON.rivals, '#b8342c')
+  // 12-09 小積木看「依客人狀況逛的選單 你✗ ✓Tryall」打問號 → 每條寫成一句話：誰的網站有什麼、你沒有
+  const { gaps, strong } = rivalSentences(plan);
+  const rivals = gaps.length || strong.length
+    ? section('rivals', '跟對手網站比', '拿你的網站跟 AI 推薦的同業比，差在哪；對手名字點了開他那頁',
+        `<ul class="vs">${gaps
+          .map((g) => `<li><span class="me n">✗</span><span>${g.who.map((w) => link(w.url, w.name)).join('、')}${esc(g.say)}</span></li>`)
+          .join('')}${strong.map((t) => `<li><span class="me y">✓</span><span>${esc(t)}</span></li>`).join('')}</ul>`, SEC_ICON.rivals, '#b8342c')
     : '';
 
   return `<!DOCTYPE html>
@@ -262,7 +263,7 @@ ul.pills.col{flex-direction:column;align-items:flex-start;gap:6px;margin:0}.pill
 .cards{margin-bottom:16px}.cards.two{grid-template-columns:repeat(2,minmax(0,1fr))}@media(max-width:720px){.cards.two{grid-template-columns:1fr}}.say{margin:2px 0 6px;color:var(--ink2);font-size:15px}.eng span:last-child{width:84px;text-align:right;white-space:nowrap}.card{background:var(--paper);border:0}
 ul.todos{list-style:none;margin:0;padding:0}ul.todos>li{display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:baseline;padding:8px 0;border-bottom:1px solid var(--line)}ul.todos>li:last-child{border:0}ul.todos p{margin:2px 0 0}ul.cons{margin:6px 0;padding-left:20px}ul.cons li{margin:3px 0}
 .tag{border-radius:999px;padding:1px 10px;font-size:13px;font-weight:700;justify-self:start;white-space:nowrap}.hi{background:#b8342c1a;color:var(--fail)}.mid{background:#96590a26;color:var(--warn)}.lo{background:#eef0f4;color:var(--ink2)}
-.vs .vrow{display:grid;grid-template-columns:150px 70px minmax(0,1fr);gap:10px;align-items:baseline;padding:9px 0;border-top:1px solid var(--line)}.vs .vrow:first-child{border:0}.item{font-weight:600}.me{font-weight:700}.y{color:var(--ok)}.n{color:var(--fail)}.them{display:flex;flex-wrap:wrap;gap:4px 14px}
+ul.vs{list-style:none;margin:0;padding:0}ul.vs li{display:flex;gap:10px;padding:9px 0;border-top:1px solid var(--line)}ul.vs li:first-child{border:0}.vs .vrow{display:grid;grid-template-columns:150px 70px minmax(0,1fr);gap:10px;align-items:baseline;padding:9px 0;border-top:1px solid var(--line)}.vs .vrow:first-child{border:0}.item{font-weight:600}.me{font-weight:700}.y{color:var(--ok)}.n{color:var(--fail)}.them{display:flex;flex-wrap:wrap;gap:4px 14px}
 .fgrid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:14px;margin-bottom:14px}@media(max-width:760px){.fgrid{grid-template-columns:1fr}}
 .fcard{border:1px solid var(--line);border-radius:12px;padding:14px}.kinds{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:10px;margin-top:10px}
 .kind{background:var(--paper);border-radius:12px;padding:12px 8px;display:flex;flex-direction:column;align-items:center;text-align:center;font-size:14px;font-weight:600}.kind b{font-size:22px;line-height:1.3}.kind small{font-size:13px;font-weight:400;color:var(--ink3)}
@@ -278,7 +279,6 @@ footer{color:var(--ink3);font-size:13px;margin-top:8px}
 </style></head><body><main>
 <header><h1>${esc(plan.brand)} 作戰清單</h1><p>${esc(date)} 查詢</p></header>
 ${dirs}${pos}${todos}${forumSec}${rivals}
-<details class="muted"><summary>這次沒查到的部分</summary><p>${esc(plan.notes.join('；') || '無')}</p></details>
 <footer>積木 GEO 健檢產出。Google 名次和 AI 回答會隨時間變，以查詢當天為準。</footer>
 </main></body></html>`;
 }

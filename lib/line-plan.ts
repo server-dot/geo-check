@@ -309,7 +309,7 @@ const RIVAL_CHECKS: [string, (p: PageRead) => boolean][] = [
   ['問答標記', (p) => p.jsonLd.includes('FAQPage')],
 ];
 const MENU_CHECKS: [string, RegExp][] = [
-  ['依客人狀況逛的選單', /敏感|乾性|油性|混合|膚質|困擾|毛孔|細紋|暗沉|斑|依.{1,4}(選|找)/],
+  // 12-09 拿掉「依客人狀況逛的選單」：只認保養品的膚況字，ALL IN 的「混合雙效蛋白」被當成「混合肌」誤判
   ['教學／指南入口', /指南|教學|怎麼|攻略|知識|專欄|blog|部落格/i],
 ];
 
