@@ -16,7 +16,6 @@
 import { SITE_URL } from "@/lib/site";
 import { fetchGoogleAio } from "@/lib/geo-google-aio";
 import { profileGoogleQuery, profileQuery } from "@/lib/geo-brand-profile";
-import { selfShortName } from "@/lib/geo-sentiment";
 import { noteOpenRouterFailure } from './openrouter-health';
 import { paidFetch } from './paid-fetch';
 export interface VisibilityAnswer {
@@ -209,6 +208,16 @@ export function cleanBrandName(name: string): string {
     .replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&');
   const cut = decoded.replace(/\s*(官方)?(線上|网上|網路)?(購物網?|商城|網站|网站|官網|官网|旗艦店|門市|購物中心)\s*$/, '').trim();
   return cut.length >= 2 ? cut : decoded.trim();
+}
+
+// 品牌的短名（「Relove私密及全身保養 官方網站」→「Relove」）：英文開頭取整段英文，不然取第一段
+export function selfShortName(brandName: string): string {
+  // 舊報告存的品牌名可能還是「Cona&#x27;s…」，先還原，不然會切成「Cona&」
+  const name = brandName.trim().replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16))).replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d))).replace(/&amp;/g, '&');
+  const latin = name.match(/^[A-Za-z0-9][A-Za-z0-9&.'\-]*(?:\s+[A-Za-z0-9][A-Za-z0-9&.'\-]*)*/)?.[0]?.trim();
+  const head = name.split(/[\s|｜\-–—:：]/)[0]?.trim();
+  const short = latin || head || name;
+  return short.length >= 2 ? short : name;
 }
 
 // 「主頁」「首頁」「官方網站」不是品牌名。11-11 康寶 knorr.com/tw 的 <title> 跟機構名都只寫「主頁」，

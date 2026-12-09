@@ -5,7 +5,8 @@ import { askJson, parseJson, MAX_PICKED_QUESTIONS_ADMIN, type PickedQuestion } f
 import { askPickedQuestions } from '@/lib/geo-recommend-ask';
 import { buildGeoTracker, type GeoTracker } from '@/lib/geo-tracker';
 import { selfShortName } from '@/lib/geo-sentiment';
-import type { RecommendVisibility } from '@/lib/geo-recommend-visibility';
+import { recheckNamedSelf, type RecommendVisibility } from '@/lib/geo-recommend-visibility';
+import { rewriteBrandlessQuestions } from '@/lib/geo-brandless';
 
 // GEO 進度表（12-08，公司帳號）：一次問最多 60 題（可以有問到品牌本身的題），在背景跑，前端輪詢 GET。
 // 跑完同時更新整份報告的推薦題結果（recommendVisibility）和進度表（geoTracker）。
@@ -76,8 +77,9 @@ export async function POST(req: NextRequest) {
     if (t.length >= 4 && t.length <= 120 && !questions.includes(t)) questions.push(t);
   }
   if (rebuild) {
-    // 不重問 AI，只用已經問過的回答重算進度表（重新分出問到品牌的題、核對品牌資訊、起草建議），約 US$0.3
-    const rv0 = data.recommendVisibility;
+    // 不重問 AI（回答沒提到任何品牌的題除外，那幾題改寫重問），用已經問過的回答重算進度表（重新分出問到品牌的題、核對品牌資訊、起草建議），約 US$0.3
+    // 讀出時用現在的規則重判「回答有沒有寫到你」（12-09 起品牌短名也算）
+    const rv0 = recheckNamedSelf({ recommendVisibility: data.recommendVisibility, url: data.url }).recommendVisibility;
     if (!rv0?.questions?.length) return NextResponse.json({ error: '這份報告還沒問過 AI' }, { status: 400 });
     const origin0 = ctx?.origin ?? new URL(data.url).origin;
     const about0 = [input.title, input.description, input.preview?.slice(0, 300)].filter(Boolean).join('\n');
@@ -85,7 +87,10 @@ export async function POST(req: NextRequest) {
     running.set(k, st);
     void (async () => {
       const flags = await aboutBrandFlags(rv0.questions.map((q) => q.question), input.brandName, about0, apiKey);
-      const rv = { ...rv0, questions: rv0.questions.map((q, i) => ({ ...q, aboutBrand: flags[i] || undefined })) };
+      const flagged = { ...rv0, questions: rv0.questions.map((q, i) => ({ ...q, aboutBrand: flags[i] || undefined })) };
+      // 回答沒提到任何品牌的題：改成推薦問法，只重問這幾題（一題約 US$0.07）
+      const fixed = await rewriteBrandlessQuestions(flagged, input, origin0, apiKey, (s) => (st.step = s));
+      const rv = { ...fixed.rv, brandlessNotes: [...(rv0.brandlessNotes ?? []), ...fixed.notes] };
       const tracker = await buildGeoTracker(rv, origin0, selfShortName(input.brandName), ctx?.pages ?? [], about0, apiKey, (s) => (st.step = s));
       await r.save({ recommendVisibility: rv, geoTracker: tracker });
       st.rv = rv;
@@ -124,6 +129,7 @@ export async function POST(req: NextRequest) {
       insights: data.brandInsights ?? null,
       apiKey,
       onStep: (s) => (state.step = s),
+      rewriteBrandless: true,
     });
     if (!rv) throw new Error('問 AI 失敗');
     await r.save({ recommendVisibility: rv });

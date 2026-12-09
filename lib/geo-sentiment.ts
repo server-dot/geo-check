@@ -1,5 +1,5 @@
 import { askJson, parseJson } from './geo-recommend-visibility';
-import { runVisibilityQueries, type VisibilityAnswer } from './geo-brand-visibility';
+import { runVisibilityQueries, selfShortName, type VisibilityAnswer } from './geo-brand-visibility';
 import { fetchGoogleAio } from './geo-google-aio';
 import { sameUrl, sourcesOfLine } from './geo-owned-sources';
 
@@ -242,14 +242,7 @@ export function sentimentInputs(
 // 「Relove私密及全身保養 官方網站」→「Relove」：一般人問 AI 只會打品牌名
 // 英文開頭的品牌保留連續的英文詞：「Q kangber」不能切成「Q」（2026-11-04 aiqkangber.com
 // 被問成「Q 是什麼品牌」，AI 全在講 Samsung Q 系列、Q Burger）。切完不到 2 個字就用原名。
-export function selfShortName(brandName: string): string {
-  // 舊報告存的品牌名可能還是「Cona&#x27;s…」，先還原，不然會切成「Cona&」
-  const name = brandName.trim().replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16))).replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d))).replace(/&amp;/g, '&');
-  const latin = name.match(/^[A-Za-z0-9][A-Za-z0-9&.'\-]*(?:\s+[A-Za-z0-9][A-Za-z0-9&.'\-]*)*/)?.[0]?.trim();
-  const head = name.split(/[\s|｜\-–—:：]/)[0]?.trim();
-  const short = latin || head || name;
-  return short.length >= 2 ? short : name;
-}
+export { selfShortName };
 
 export function reviewQueryFor(brandName: string): string {
   return `${selfShortName(brandName)} 評價`;

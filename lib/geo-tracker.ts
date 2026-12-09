@@ -160,7 +160,7 @@ export async function buildGeoTracker(
   const aboutBrand = rv.questions.length - general;
   const selfAnswers = new Set(rv.names.filter((n) => n.isSelf && n.kind !== 'channel').flatMap((n) => n.answers ?? []));
   const rivals = rv.names.filter((n) => !n.isSelf && n.kind !== 'channel');
-  const notes: string[] = [];
+  const notes: string[] = [...(rv.brandlessNotes ?? [])];
 
   onStep?.('核對 AI 講的品牌資訊…');
   const brandAnswers = flat.filter((a) => a.aboutBrand);

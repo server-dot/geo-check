@@ -6,6 +6,7 @@ import { extractSentiment, selfShortName, sentimentInputs, type SentimentResult 
 import { extractPositioning, topRivals } from './geo-positioning';
 import { buildRivalMap } from './geo-rival-map';
 import type { BrandProfile } from './geo-brand-profile';
+import { rewriteBrandlessQuestions } from './geo-brandless';
 
 // 使用者勾好推薦題、按「問 AI」之後跑的整段（2026-11-11 前這段在健檢流程裡自動跑）：
 // 問 AI → 認出品牌自己的來源 → 比對網站上有沒有在回答這些題目（三關第 2 關）→
@@ -24,10 +25,15 @@ export async function askPickedQuestions(args: {
   insights: { sentiment: Sentiment | null; profile: BrandProfile | null } | null;
   apiKey: string;
   onStep?: (s: string) => void;
+  rewriteBrandless?: boolean; // GEO 進度表：回答沒提到任何品牌的題，改成推薦問法重問
 }): Promise<RecommendVisibility | null> {
   const { input, origin, picked, pages, siteExternalLinks, brandChecks, insights, apiKey, onStep } = args;
-  const rec = await runRecommendVisibility(input, origin, picked, onStep).catch(() => null);
+  let rec = await runRecommendVisibility(input, origin, picked, onStep).catch(() => null);
   if (!rec) return null;
+  if (args.rewriteBrandless) {
+    const fixed = await rewriteBrandlessQuestions(rec, input, origin, apiKey, onStep).catch(() => null);
+    if (fixed) rec = { ...fixed.rv, brandlessNotes: fixed.notes };
+  }
   onStep?.('整理對手、評價、引用來源…');
 
   const selfName = selfShortName(rec.brandName);

@@ -1,4 +1,4 @@
-import { runVisibilityQueries, hostnameOf, isSameSite, guessBrandName, cleanBrandName, siteStem, type VisibilityAnswer } from './geo-brand-visibility';
+import { runVisibilityQueries, hostnameOf, isSameSite, guessBrandName, cleanBrandName, siteStem, selfShortName, type VisibilityAnswer } from './geo-brand-visibility';
 import type { RealQuestionSource } from './geo-real-questions';
 import { SITE_URL } from '@/lib/site';
 import type { ContentMatch } from './geo-content-match';
@@ -36,6 +36,7 @@ export interface RecommendQuestionResult {
   // 原本兩種都只顯示「—」，看不出是沒有還是壞了（11-12 aiqkangber 第一題）。11-12 前的結果沒有這欄
   google?: 'present' | 'absent' | 'failed';
   aboutBrand?: boolean; // 見 PickedQuestion
+  rewrittenFrom?: string; // 原題的回答一個品牌都沒提到，改成推薦問法重問（見 geo-brandless.ts）
   results: RecommendAnswer[];
 }
 
@@ -107,6 +108,7 @@ export interface RecommendVisibility {
   // 11-12 拿掉「你跟某對手哪個好」的直接比較（只問得到一家、其他家沒問，畫面不一致；答案多半是「看需求」）。
   // 舊紀錄裡的 compare／compares 欄位留著不讀。
   profile?: BrandProfile | null;
+  brandlessNotes?: string[]; // 哪幾題因為回答沒提到品牌被改寫重問（GEO 進度表的備註）
 }
 
 export interface RecommendInput {
@@ -700,7 +702,10 @@ export function namesSelfInText(answer: string, brandName: string, domain: strin
   const b = compact(cleanBrandName(brandName));
   const stem = siteStem(domain);
   const root = domain.toLowerCase().replace(/^www\./, '');
-  return (b.length >= 2 && text.includes(b)) || (stem.length >= 4 && text.includes(stem)) || (root.length >= 4 && answer.toLowerCase().includes(root));
+  // 品牌短名也算（12-09 Relove：站名是「Relove私密及全身保養 官方網站」，Google 寫「根據 Relove 2026 年私密處清潔整理」沒算到）
+  const short = compact(selfShortName(cleanBrandName(brandName)));
+  const shortOk = short !== b && ([...short].length >= 3 || /[^\x00-\x7f]{2,}/.test(short));
+  return (b.length >= 2 && text.includes(b)) || (shortOk && text.includes(short)) || (stem.length >= 4 && text.includes(stem)) || (root.length >= 4 && answer.toLowerCase().includes(root));
 }
 
 // 使用者自己改的題目：長度跟品牌名的規則跟 AI 生的題目一樣。含品牌名就變成「AI 認不認得你」，不是「推不推你」。
