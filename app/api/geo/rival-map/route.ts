@@ -5,7 +5,7 @@ import { getSessionUser, isAdmin } from '@/lib/auth';
 import { askCompare } from '@/lib/geo-compare';
 import { selfShortName } from '@/lib/geo-sentiment';
 import { buildRivalMap, RIVAL_MAP_VERSION } from '@/lib/geo-rival-map';
-import { applyStance, findStanceHits } from '@/lib/geo-rival-stance';
+import { applyStance, findStanceHits, stanceIsFlat } from '@/lib/geo-rival-stance';
 import { LIMITS, clientIp, hoursLeft, takeDaily } from '@/lib/rate-limit';
 
 // 舊報告的競爭對手分析換成新做法（不重問推薦題）。約 US$0.1
@@ -28,7 +28,8 @@ export async function POST(req: NextRequest) {
   const r = jobId ? await load(jobId, user.email) : null;
   const rv = r?.data?.recommendVisibility;
   if (!r?.data?.url || !rv) return NextResponse.json({ error: '這份報告還沒問過 AI，沒有業者可以比' }, { status: 410 });
-  const ready = rv.rivalMap?.v === RIVAL_MAP_VERSION && !!rv.rivalMap.topic;
+  // 定位軸分不開（大家同分）的舊圖當作要重做（12-09）
+  const ready = rv.rivalMap?.v === RIVAL_MAP_VERSION && !!rv.rivalMap.topic && !stanceIsFlat(rv.rivalMap);
   // 舊的比較沒問到圖上全部品牌（11-27 前只問 4～5 家）就重問一次，問全了才用存的
   const coversMap = !!rv.aiCompare && ready && rv.rivalMap!.points.every((p) => rv.aiCompare!.brands.includes(p.name));
   if (compare && rv.aiCompare && (coversMap || !ready)) return NextResponse.json({ rivalMap: rv.rivalMap, aiCompare: rv.aiCompare });

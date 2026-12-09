@@ -1,6 +1,6 @@
 import { channelsOf, pickPrice, sameBrand, shopItems, type ChannelFact, type PriceFact } from './geo-rival-facts';
 import { askJson, parseJson, type RecommendInput, type RecommendVisibility } from './geo-recommend-visibility';
-import { applyStance, findStanceHits, pickStanceAxis, type StanceAxis, type StanceStatus } from './geo-rival-stance';
+import { applyStance, findStanceHits, pickStanceAxis, stanceIsFlat, type StanceAxis, type StanceStatus } from './geo-rival-stance';
 
 // ── 競爭對手分析：市場定位圖 ───────────────────────────────
 // 11-18 起用兩軸定位圖，不用被推幾次。11-25 小積木：Relove 被歸到低價、怕其他點也錯——逐點核對後整個換做法：
@@ -158,7 +158,8 @@ export async function buildRivalMap(
   // 定位軸：先挑好，問 AI 比較時請它照這個軸打分數
   const pricedNames = names.filter((_, i) => prices[i]);
   const texts = [...rv.questions.flatMap((q) => q.results.map((r) => ({ engine: r.engine, answer: r.answer ?? '' }))), ...extra];
-  const stanceAxis = usePrice ? await pickStanceAxis(plan.topic || plan.product, pricedNames, texts, apiKey).catch(() => null) : null;
+  const topicName = plan.topic || plan.product;
+  const stanceAxis = usePrice ? await pickStanceAxis(topicName, pricedNames, texts, apiKey).catch(() => null) : null;
 
   const x: MapAxis = { low: '價位低', high: '價位高', kind: 'price' };
   const y: MapAxis = { low: '通路少', high: '通路多', kind: 'channel' };
@@ -178,5 +179,12 @@ export async function buildRivalMap(
     topic: plan.topic,
     peers: names.slice(1),
   };
-  return applyStance(map, await findStanceHits(map, texts, apiKey).catch(() => null));
+  const first = applyStance(map, await findStanceHits(map, texts, apiKey).catch(() => null));
+  // 12-09：AI 挑的軸算出來大家同分（分不開）→ 告訴它這條不行，再挑一次；第二次還是分不開就用第一次的
+  if (!stanceAxis || !stanceIsFlat(first)) return first;
+  const again = await pickStanceAxis(topicName, pricedNames, texts, apiKey, [stanceAxis]).catch(() => null);
+  if (!again) return first;
+  const base: RivalMap = { ...map, stanceAxis: again };
+  const second = applyStance(base, await findStanceHits(base, texts, apiKey).catch(() => null));
+  return second.y.kind === 'stance' && !stanceIsFlat(second) ? second : first;
 }

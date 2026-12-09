@@ -34,16 +34,16 @@ function excerpt(answers: string[], brands: string[], limit: number): string {
 }
 
 // 從 AI 推薦題的原文挑一組定位軸，和偏 high 端的具體訴求清單
-export async function pickStanceAxis(topic: string, brands: string[], texts: { engine: string; answer: string }[], apiKey: string): Promise<StanceAxis | null> {
+export async function pickStanceAxis(topic: string, brands: string[], texts: { engine: string; answer: string }[], apiKey: string, avoid: StanceAxis[] = []): Promise<StanceAxis | null> {
   const byEngine = new Map<string, string[]>();
   for (const t of texts) if (t.answer) byEngine.set(ENGINE(t.engine), [...(byEngine.get(ENGINE(t.engine)) ?? []), t.answer]);
   const sample = [...byEngine].map(([e, a]) => `【${e}】\n${excerpt(a, brands, 3000)}`).join('\n\n');
   if (!sample.trim()) return null;
   const prompt = `下面是幾家 AI 描述「${topic}」品牌的原文。請做兩件事：
-1. 挑一組最能把這些品牌分成兩邊的「品牌整體定位」軸。不能是價格、通路、知名度、評價好壞、規模；要是客人選品牌時在意的路線差異（例如：日常溫和清潔 ↔ 進階保養機能）。兩端各 2～6 個字，白話。
+1. 挑一組最能把這些品牌分成兩邊的「品牌整體定位」軸：原文裡要有一些品牌被描述成偏 low 端、一些偏 high 端，不能大部分品牌都在同一端（12-09 Relove 私密清潔挑了「日常溫和清潔 ↔ 進階私密保養」，9 家有 7 家 0 分，圖上擠成一排，這條軸沒有意義）。不能是價格、通路、知名度、評價好壞、規模；要是客人選品牌時在意的路線差異（例如：日常溫和清潔 ↔ 進階保養機能）。兩端各 2～6 個字，白話。
 2. 列出 6～12 項會讓品牌偏向 high 端的「具體」訴求、成分或產品線（例如：益生元、美白亮白、特殊時期款）。每項附 2～6 個原文裡會出現的寫法（同義詞、成分名），用來在原文裡找字。不要列 low 端本來就有的東西（例如清潔類的弱酸性、乳酸、蘆薈、洋甘菊這種基本溫和成分）、劑型（凝露、慕斯），也不要列「保養」「機能」這種太籠統的字；不要列跟這條軸無關的東西：產品線多寡（「外用延伸產品線」「全系列」）、使用感受（涼感、清爽、香味）——那些不會讓品牌更偏 high 端（11-27 Relove 正式站混進這兩項，TS6 靠涼感分數反超）。
 
-品牌：${brands.join('、')}
+${avoid.length ? `不要再用這些軸，照原文算出來大部分品牌都在同一端、分不開：${avoid.map((a) => `${a.low} ↔ ${a.high}`).join('；')}\n\n` : ''}品牌：${brands.join('、')}
 
 原文：
 ${sample}
@@ -179,4 +179,13 @@ export function applyStance(map: RivalMap, hits: StanceHit[] | null): RivalMap {
     unsure: all.filter((x) => !x.j.dim).map(({ p, j }) => ({ name: p.name, status: j.status!, quotes: [] })),
     selfUnsure: undefined,
   };
+}
+
+// 定位分數分不開：七成以上的品牌同一個分數（例如大家都 0 分）→ 這條軸畫出來只是一排，要換一條
+export function stanceIsFlat(map: RivalMap): boolean {
+  if (map.y.kind !== 'stance') return false;
+  const ys = [map.self.y, ...map.points.map((p) => p.y)];
+  const count = new Map<number, number>();
+  for (const y of ys) count.set(y, (count.get(y) ?? 0) + 1);
+  return Math.max(...count.values()) >= ys.length * 0.7;
 }
