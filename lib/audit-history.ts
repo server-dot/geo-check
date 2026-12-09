@@ -7,6 +7,7 @@
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pg, type AuditKind } from './quota';
+import { canViewAllReports } from './auth';
 
 export interface HistoryItem {
   id: string;
@@ -14,6 +15,8 @@ export interface HistoryItem {
   url: string;
   createdAt: string;
   finishedAt: string;
+  /** 誰跑的：只有看得到所有人報告的帳號才會拿到 */
+  email?: string;
 }
 
 interface FileRecord extends HistoryItem {
@@ -45,12 +48,15 @@ export async function saveAuditHistory(rec: {
   }
   const file = path.join(DIR, `${rec.id}.json`);
   let finishedAt = new Date().toISOString();
+  let owner = rec.email; // 別人（看得到全部的帳號）改了報告再存，擁有人不換（Postgres 那邊 ON CONFLICT 本來就不改 email）
   try {
-    finishedAt = (JSON.parse(await readFile(file, 'utf8')) as FileRecord).finishedAt;
+    const prev = JSON.parse(await readFile(file, 'utf8')) as FileRecord;
+    finishedAt = prev.finishedAt;
+    owner = prev.email || owner;
   } catch {}
   const out: FileRecord = {
     id: rec.id,
-    email: rec.email,
+    email: owner,
     kind: rec.kind,
     url: rec.url,
     createdAt: new Date(rec.createdAt).toISOString(),
@@ -62,11 +68,15 @@ export async function saveAuditHistory(rec: {
 }
 
 export async function listAuditHistory(email: string, limit = 50): Promise<HistoryItem[]> {
+  const all = canViewAllReports(email);
+  if (all) limit = Math.max(limit, 200);
   const p = await pg();
   if (p) {
-    const { rows } = await p.query<{ id: string; kind: AuditKind; url: string; created_at: Date; finished_at: Date }>(
-      'SELECT id, kind, url, created_at, finished_at FROM gc_audits WHERE email = $1 ORDER BY created_at DESC LIMIT $2',
-      [email, limit],
+    const { rows } = await p.query<{ id: string; kind: AuditKind; url: string; created_at: Date; finished_at: Date; email: string }>(
+      all
+        ? 'SELECT id, kind, url, created_at, finished_at, email FROM gc_audits ORDER BY created_at DESC LIMIT $1'
+        : 'SELECT id, kind, url, created_at, finished_at, email FROM gc_audits WHERE email = $1 ORDER BY created_at DESC LIMIT $2',
+      all ? [limit] : [email, limit],
     );
     return rows.map((r) => ({
       id: r.id,
@@ -74,6 +84,7 @@ export async function listAuditHistory(email: string, limit = 50): Promise<Histo
       url: r.url,
       createdAt: r.created_at.toISOString(),
       finishedAt: r.finished_at.toISOString(),
+      ...(all ? { email: r.email } : {}),
     }));
   }
   let names: string[] = [];
@@ -86,20 +97,23 @@ export async function listAuditHistory(email: string, limit = 50): Promise<Histo
   for (const n of names) {
     try {
       const r = JSON.parse(await readFile(path.join(DIR, n), 'utf8')) as FileRecord;
-      if (r.email === email) items.push({ id: r.id, kind: r.kind, url: r.url, createdAt: r.createdAt, finishedAt: r.finishedAt });
+      if (all || r.email === email) items.push({ id: r.id, kind: r.kind, url: r.url, createdAt: r.createdAt, finishedAt: r.finishedAt, ...(all ? { email: r.email } : {}) });
     } catch {}
   }
   return items.sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, limit);
 }
 
-// 只回給本人
+// 只回給本人（看得到所有人報告的帳號例外）
 export async function getAuditHistory(id: string, email: string): Promise<{ item: HistoryItem; data: unknown } | null> {
   if (!SAFE_ID.test(id)) return null;
   const p = await pg();
   if (p) {
+    const all = canViewAllReports(email);
     const { rows } = await p.query<{ id: string; kind: AuditKind; url: string; created_at: Date; finished_at: Date; data: unknown }>(
-      'SELECT id, kind, url, created_at, finished_at, data FROM gc_audits WHERE id = $1 AND email = $2',
-      [id, email],
+      all
+        ? 'SELECT id, kind, url, created_at, finished_at, data FROM gc_audits WHERE id = $1'
+        : 'SELECT id, kind, url, created_at, finished_at, data FROM gc_audits WHERE id = $1 AND email = $2',
+      all ? [id] : [id, email],
     );
     const r = rows[0];
     if (!r) return null;
@@ -110,7 +124,7 @@ export async function getAuditHistory(id: string, email: string): Promise<{ item
   }
   try {
     const r = JSON.parse(await readFile(path.join(DIR, `${id}.json`), 'utf8')) as FileRecord;
-    if (r.email !== email) return null;
+    if (r.email !== email && !canViewAllReports(email)) return null;
     return { item: { id: r.id, kind: r.kind, url: r.url, createdAt: r.createdAt, finishedAt: r.finishedAt }, data: r.data };
   } catch {
     return null;

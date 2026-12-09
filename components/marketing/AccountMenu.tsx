@@ -21,6 +21,7 @@ interface HistoryItem {
   url: string;
   createdAt: string;
   finishedAt: string;
+  email?: string;
 }
 
 function fmtTime(iso: string): string {
@@ -190,7 +191,10 @@ export default function AccountMenu() {
                             <span className="rounded border border-line px-1 text-[11px] text-ink2">{h.kind.toUpperCase()}</span>
                             <span className="truncate text-[13px]">{h.url.replace(/^https?:\/\//, "").replace(/\/$/, "")}</span>
                           </span>
-                          <span className="mono mt-0.5 block text-[11.5px] text-ink3">{fmtTime(h.finishedAt)}</span>
+                          <span className="mono mt-0.5 block text-[11.5px] text-ink3">
+                            {fmtTime(h.finishedAt)}
+                            {h.email && h.email !== me.user?.email ? ` · ${h.email.split("@")[0]}` : ""}
+                          </span>
                         </a>
                       </li>
                     ))}

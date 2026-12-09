@@ -1600,7 +1600,8 @@ export default function HomeClient({
     if (!meEmail) return;
     fetch("/api/history")
       .then((r) => (r.ok ? r.json() : { items: [] }))
-      .then((d: { items?: { id: string; kind: AuditKind; url: string; finishedAt: string }[] }) => setRecent((d.items ?? []).filter((h, i, all) => all.findIndex((x) => x.id === h.id) === i).slice(0, 3)))
+      // 看得到全公司報告的帳號（todd）這裡仍只列自己的，別人的在頭像選單的檢測紀錄
+      .then((d: { items?: { id: string; kind: AuditKind; url: string; finishedAt: string; email?: string }[] }) => setRecent((d.items ?? []).filter((h, i, all) => (!h.email || h.email === meEmail) && all.findIndex((x) => x.id === h.id) === i).slice(0, 3)))
       .catch(() => {});
   }, [meEmail]);
   // 今日次數用完的提示框

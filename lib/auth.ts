@@ -10,6 +10,7 @@
 //   AUTH_URL       對外網址，正式站 https://geo.stack.com.tw；沒設時正式環境用 SITE_URL、本機用請求網址
 //   ADMIN_EMAILS   逗號分隔，這些帳號不限次數（自己測試用）
 //   ADMIN_DOMAINS  逗號分隔的信箱網域，整個網域不限次數；沒設時預設 stack.com.tw（公司帳號）
+//   REPORT_VIEW_ALL_EMAILS  逗號分隔，這些帳號看得到所有人跑的報告；沒設時預設 todd@stack.com.tw
 
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { NextRequest } from 'next/server';
@@ -87,6 +88,13 @@ export function isAdmin(email: string): boolean {
   if (list(process.env.ADMIN_EMAILS).includes(e)) return true;
   const domains = process.env.ADMIN_DOMAINS === undefined ? ['stack.com.tw'] : list(process.env.ADMIN_DOMAINS);
   return domains.some((d) => e.endsWith(`@${d}`));
+}
+
+// 12-09 小積木：todd 要看得到所有人（例如 Bella）跑過的報告
+export function canViewAllReports(email: string): boolean {
+  const e = email.toLowerCase();
+  const allow = process.env.REPORT_VIEW_ALL_EMAILS === undefined ? ['todd@stack.com.tw'] : list(process.env.REPORT_VIEW_ALL_EMAILS);
+  return allow.includes(e);
 }
 
 // Railway 前面有 proxy，req.nextUrl.origin 在正式站可能是內部位址，所以正式環境固定用對外網址
