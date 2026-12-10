@@ -14,7 +14,7 @@ import { detectWaf, type WafHint } from '@/lib/geo-waf-fingerprint';
 import { probeBotAccess, type ProbeResult } from '@/lib/geo-bot-probe';
 import { checkBrandVisibility, guessBrandName } from '@/lib/geo-brand-visibility';
 import { buildRecommendCandidates } from '@/lib/geo-real-questions';
-import { resolveBrandName, type RecommendInput } from '@/lib/geo-recommend-visibility';
+import { identifyBrand, resolveBrandName, type RecommendInput } from '@/lib/geo-recommend-visibility';
 import { markWrongEntity } from '@/lib/geo-answer-subject';
 import { extractProfile } from '@/lib/geo-brand-profile';
 import { extractSentiment, fetchReviewAnswers, selfShortName, sentimentInputs } from '@/lib/geo-sentiment';
@@ -376,9 +376,11 @@ async function runGeo(jobId: string, origin: string, engine: EngineResult, start
   const apiKey = process.env.OPENROUTER_API_KEY;
   // 標題／機構名是「主頁」這種通用字時，請 AI 從首頁判斷真正的品牌名（康寶 knorr.com/tw）
   const brandName = vis ? await resolveBrandName(vis, origin, apiKey) : '';
+  const identity = vis ? await identifyBrand(vis, origin, brandName, apiKey) : {};
   const recommendInput: RecommendInput | null = vis
     ? {
         brandName,
+        ...identity,
         title: vis.title,
         description: vis.description,
         h1: vis.h1,
@@ -389,8 +391,8 @@ async function runGeo(jobId: string, origin: string, engine: EngineResult, start
   const ready = !!(recommendInput?.brandName && apiKey);
   // 評價題、品牌題跟爬蟲互不相依，先開跑；自己吞錯，不能讓它把整個健檢弄成 failed。
   // 候選題要等爬蟲：要讀服務／產品頁（11-11 aiqkangber.com 首頁只講 n8n，題目全擠在 n8n）
-  const reviewPromise = ready ? fetchReviewAnswers(recommendInput!.brandName, origin).catch(() => null) : Promise.resolve(null);
-  const brandPromise = brandName ? checkBrandVisibility(brandName, origin).catch(() => []) : Promise.resolve([]);
+  const reviewPromise = ready ? fetchReviewAnswers(recommendInput!.brandName, origin, identity.askName).catch(() => null) : Promise.resolve(null);
+  const brandPromise = brandName ? checkBrandVisibility(brandName, origin, identity.askName).catch(() => []) : Promise.resolve([]);
   const crawl = await crawlWithProgress(jobId, origin);
   updateAuditJob(jobId, { status: 'analyzing', message: '整理網友問過的問題、AI 對你的評價…' });
   engine = { ...engine, brandVisibility: await brandPromise };
@@ -420,8 +422,8 @@ async function runGeo(jobId: string, origin: string, engine: EngineResult, start
     // 回答講的是不是你：認成同名的別人，就不算引用官網、也不拿來整理評價和品牌輪廓
     const about = [recommendInput!.title, recommendInput!.description, recommendInput!.services?.slice(0, 400)].filter(Boolean).join('\n').slice(0, 700);
     const [brandChecked, reviewAnswers] = await Promise.all([
-      markWrongEntity(selfName, origin, about, engine.brandVisibility.map((b) => markOwned(b, owned)), apiKey!),
-      markWrongEntity(selfName, origin, about, review?.answers ?? [], apiKey!),
+      markWrongEntity(identity.askName || selfName, origin, about, engine.brandVisibility.map((b) => markOwned(b, owned)), apiKey!),
+      markWrongEntity(identity.askName || selfName, origin, about, review?.answers ?? [], apiKey!),
     ]);
     const rightReviews = reviewAnswers.filter((a) => !a.wrongEntity);
     engine = { ...engine, brandVisibility: brandChecked };

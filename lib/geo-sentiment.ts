@@ -244,12 +244,12 @@ export function sentimentInputs(
 // 被問成「Q 是什麼品牌」，AI 全在講 Samsung Q 系列、Q Burger）。切完不到 2 個字就用原名。
 export { selfShortName };
 
-export function reviewQueryFor(brandName: string): string {
-  return `${selfShortName(brandName)} 評價`;
+export function reviewQueryFor(brandName: string, askName?: string): string {
+  return `${askName || selfShortName(brandName)} 評價`;
 }
 
-export async function fetchReviewAnswers(brandName: string, origin: string): Promise<{ query: string; answers: VisibilityAnswer[] }> {
-  const query = reviewQueryFor(brandName);
+export async function fetchReviewAnswers(brandName: string, origin: string, askName?: string): Promise<{ query: string; answers: VisibilityAnswer[] }> {
+  const query = reviewQueryFor(brandName, askName);
   const [llm, google] = await Promise.all([
     runVisibilityQueries(`${query}如何？有什麼優點跟缺點？請具體說明，並附上來源網址。`, origin, 1800).catch(() => null),
     fetchGoogleAio(query, origin).catch(() => null),

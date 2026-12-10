@@ -226,16 +226,18 @@ export function isGenericName(name: string): boolean {
   return /^(主頁|首頁|首页|主页|home|home ?page|index|首頁 ?\/ ?home|官方網站|官方网站|官網|官网|網站首頁|welcome|歡迎光臨|untitled)$/i.test(name.trim());
 }
 
-export async function checkBrandVisibility(brandName: string, origin: string): Promise<BrandVisibilityResult[]> {
+export async function checkBrandVisibility(brandName: string, origin: string, askName?: string): Promise<BrandVisibilityResult[]> {
   if (!brandName) return [];
 
   // 問題改成要 AI 介紹品類、產品、特色、價格、通路（品牌輪廓用），Google 另外查一次 AI 摘要。
   // 問的時候用短品牌名：<title> 猜出來的常帶「官方網站」之類的字，一般人不會這樣打。
   const short = selfShortName(brandName);
-  const query = profileQuery(short);
+  // askName：不會被認成別的東西的寫法（identifyBrand），「Simply」單獨問會變成英文單字
+  const asked = askName || short;
+  const query = profileQuery(asked);
   const [llm, google] = await Promise.all([
     runVisibilityQueries(query, origin, 1800),
-    fetchGoogleAio(profileGoogleQuery(short), origin).catch(() => null),
+    fetchGoogleAio(profileGoogleQuery(asked), origin).catch(() => null),
   ]);
   if (!llm) return [];
   const answers = [...llm, ...(google?.status === 'present' ? [google.answer] : [])];

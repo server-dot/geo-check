@@ -87,6 +87,7 @@ export interface RecommendedName {
 
 export interface RecommendVisibility {
   brandName: string;
+  aliases?: string[]; // 見 RecommendInput.aliases
   questions: RecommendQuestionResult[];
   names: RecommendedName[];
   askedAt: string;    // ISO 時間，畫面上要標「這是幾點問的」——AI 回答會隨時間變
@@ -113,6 +114,9 @@ export interface RecommendVisibility {
 
 export interface RecommendInput {
   brandName: string;
+  // 12-10：拿去問 AI 的寫法（「Simply 新普利」，不是只寫「Simply」）和其他也算你的叫法（「新普利」），見 identifyBrand。舊紀錄沒有
+  askName?: string;
+  aliases?: string[];
   title: string;
   description: string;
   h1: string[];
@@ -278,6 +282,58 @@ ${vis.preview.slice(0, 800) || '（無）'}
   }
 }
 
+// 品牌要怎麼寫去問 AI 才不會被認成別的東西、還有哪些叫法算你。
+// 12-10 Simply 新普利：程式把名字切成「Simply」去問，Google 回「簡單地、簡直、只不過」；m2 美度變成貨幣供給量和 Apple M2 晶片，
+// HH、ALL IN、X 也一樣。AI 只寫「新普利」時又認不出是自家。哪段是品牌名、哪段是品類詞要看內容，交給 AI 判斷，不用規則切。
+// 失敗時回空物件，後面照舊用短名。
+export async function identifyBrand(
+  vis: { title: string; orgName?: string; description: string; h1: string[]; preview: string },
+  origin: string,
+  brandName: string,
+  apiKey: string | undefined,
+): Promise<{ askName?: string; aliases?: string[] }> {
+  if (!apiKey || !brandName) return {};
+  const site = [vis.title, vis.orgName, vis.description, vis.h1.join('／'), vis.preview.slice(0, 1200)].filter(Boolean).join('\n');
+  const prompt = `下面是一個台灣品牌的官網資訊。我要拿品牌名去問 AI 和 Google「○○ 是什麼」，名字不能被認成別的東西。
+
+【網址】${origin}
+【程式猜的品牌名】${brandName}
+【官網文字】
+${site}
+
+請回傳兩項：
+1. ask：拿去問的寫法。
+- 用一般台灣人叫這個品牌的名字，不加「官網」「官方網站」、不加標語。
+- 名字單獨看就知道是這個品牌（例如「康寶」「Relove」）：只寫名字。
+- 名字是常見英文單字、一兩個字母、或跟別的東西同名：官網上有另一個語言的品牌名就一起寫（例如「康寶 Knorr」）；沒有的話，在名字後面空一格加上它最主要賣的東西（例如「ABC 鞋店」）。
+2. aliases：AI 回答裡可能單獨出現、看到就能確定是這個品牌的其他叫法（中文名、英文全名、簡稱）。
+- 先去掉名字後面的品類詞，再把中文名和英文名拆開各列一個（「康寶Knorr濃湯」→「康寶」「Knorr」），因為 AI 常只寫其中一個。
+- 每一個都要檢查：一篇沒提到這個品牌的文章，會不會也出現這個詞？會就不要放（品類詞、成分、商品種類一定會，例如「濃湯」「保養品」；常見英文單字也會）。
+- 不要放商品名、公司名、網址。沒有就給空陣列。
+- 兩項用到的品牌名都要是官網文字裡真的有出現的。
+
+只回傳 JSON：{"ask":"…","aliases":["…"]}`;
+  try {
+    const p = parseJson<{ ask?: unknown; aliases?: unknown }>(await askJson(prompt, apiKey, 150, 'openai/gpt-4.1')); // mini 會把「乳清」這種品類詞當成別名（12-10 實測）
+    return checkedIdentity(p, brandName, `${site}\n${brandName}`);
+  } catch {
+    return {};
+  }
+}
+
+// AI 回的名字要對得上官網：ask 至少有一段出現在官網文字裡，aliases 每個都要整段出現；英文太短（HH、m2）的叫法會誤中別的字，不收
+export function checkedIdentity(p: { ask?: unknown; aliases?: unknown } | null, brandName: string, site: string): { askName?: string; aliases?: string[] } {
+  const text = compact(site);
+  const ask = typeof p?.ask === 'string' ? cleanBrandName(p.ask.trim()) : '';
+  const first = compact(selfShortName(brandName));
+  const askOk = ask.length >= 2 && [...ask].length <= 24 && ask.split(/\s+/).some((w) => compact(w).length >= 2 && (compact(w) === first || text.includes(compact(w))));
+  const aliases = (Array.isArray(p?.aliases) ? p.aliases : [])
+    .filter((a): a is string => typeof a === 'string')
+    .map((a) => a.trim())
+    .filter((a) => [...a].length <= 24 && text.includes(compact(a)) && (/[^\x00-\x7f]/.test(a) ? compact(a).length >= 2 : compact(a).length >= 4));
+  return { ...(askOk ? { askName: ask } : {}), ...(aliases.length ? { aliases: [...new Set(aliases)].slice(0, 6) } : {}) };
+}
+
 // 短關鍵字：一般人在 Google、ChatGPT 打的「品項＋推薦」。要抓網站實際在賣的具體品項（凝露、慕斯、植牙），
 // 不要大類（保養品、清潔用品）——11-11 實測 ChatGPT 問「私密保養品推薦」不推 Relove，問「私密清潔凝露推薦」排第一。
 export async function generateKeywordQuestions(input: RecommendInput, apiKey: string, count = KEYWORD_COUNT): Promise<string[]> {
@@ -426,6 +482,7 @@ export async function extractRecommendedNames(
   domain: string,
   apiKey: string,
   about = '',
+  aliases: string[] = [],
 ): Promise<RecommendedName[]> {
   if (answers.length === 0) return [];
   // 2026-11-10 每題加了第二種問法後一次是 15 份回答，整包丟給模型會把所有名字塞進 index 0
@@ -480,7 +537,7 @@ export async function extractRecommendedNames(
       const key = name.toLowerCase();
       if ([...name].length > MAX_NAME_CHARS) continue;
       // 題目裡有品牌名（問到品牌的題）時，你自己的名字還是要收
-      if (key.length >= 2 && questionText.includes(key) && !nameIsSelf(name, brandName, domain) && !(typeof n === 'object' && n?.type === 'self')) continue;
+      if (key.length >= 2 && questionText.includes(key) && !nameIsSelf(name, brandName, domain, aliases) && !(typeof n === 'object' && n?.type === 'self')) continue;
       const norm = normalizeForMerge(name);
       if (!norm) continue;
       // 名字對不上品牌名時（站名「任嚴選」、AI 推的是它賣的「HH」），看那一行的引用標記
@@ -492,10 +549,10 @@ export async function extractRecommendedNames(
       // 那一行已經點名你的時候，引用標記是給你的，不能算到同一行的別人頭上
       // （11-04 aiqkangber：「其中 Darrell TW、D2 Group、Q kangber 比較偏…[5][6][10]」，
       // Darrell TW 被當成你，推最多次的對手從名單上消失）
-      const lineNamesSelf = namesSelfInText(lineWithName, brandName, domain);
+      const lineNamesSelf = namesSelfInText(lineWithName, brandName, domain, aliases);
       const isSelf =
         aiSaysSelf ||
-        nameIsSelf(name, brandName, domain) ||
+        nameIsSelf(name, brandName, domain, aliases) ||
         isSameSite(hostnameOf(name.startsWith('http') ? name : `https://${name}`), domain) ||
         // 只有品牌才看引用標記：工具／平台（n8n、蝦皮）那一行引用你的頁，是 AI 拿你的文章當出處介紹那個工具，
         // 不是在推你（11-12 aiqkangber「n8n 自動化流程…台灣廠商範例[4]」，[4] 是你的服務頁，n8n 被當成你）
@@ -603,8 +660,9 @@ const compact = (s: string) => s.toLowerCase().replace(/[\s\-_.·・]/g, '');
 // - 名字裡有完整品牌名或網址名：「朗貳 Round2 Hair Salon」、「EAT BLISS 益生菌」
 // - 名字是品牌名或網址名的開頭：AI 只寫「Round2」「Relove」「m2」
 // - 名字是品牌名的一段（3 字以上）：「Cona's妮娜巧克力」AI 只寫「妮娜巧克力」
-export function nameIsSelf(name: string, brandName: string, domain: string): boolean {
+export function nameIsSelf(name: string, brandName: string, domain: string, aliases: string[] = []): boolean {
   const n = compact(name);
+  if (aliases.some((a) => n.includes(compact(a)))) return true;
   const b = compact(cleanBrandName(brandName));
   const stem = siteStem(domain);
   if (n.length < 2) return false;
@@ -651,7 +709,7 @@ export function recheckNamedSelf<T extends { recommendVisibility?: RecommendVisi
     results: q.results.map((r) => {
       const i = idx++;
       const byAi = ai.some((n) => n.answers.includes(i) && r.answer.toLowerCase().includes(n.name));
-      if (r.namedSelf || !(byAi || namesSelfInText(r.answer, rv.brandName, domain))) return r;
+      if (r.namedSelf || !(byAi || namesSelfInText(r.answer, rv.brandName, domain, rv.aliases))) return r;
       changed++;
       return { ...r, namedSelf: true, advice: adviceFor(r, true) };
     }),
@@ -660,9 +718,9 @@ export function recheckNamedSelf<T extends { recommendVisibility?: RecommendVisi
   // 反過來：舊規則靠 hair、salon 這種單字判成你的（12-08 朗貳的 Oppa Korea Hair Salon），改回別家
   const legacy = legacyWords(rv.brandName);
   const wrongSelf = (n: RecommendedName) =>
-    n.isSelf && legacy.some((w) => n.name.toLowerCase().includes(w)) && !nameIsSelf(n.name, rv.brandName, domain) && !isSameSite(hostnameOf(n.name.startsWith('http') ? n.name : `https://${n.name}`), domain);
+    n.isSelf && legacy.some((w) => n.name.toLowerCase().includes(w)) && !nameIsSelf(n.name, rv.brandName, domain, rv.aliases) && !isSameSite(hostnameOf(n.name.startsWith('http') ? n.name : `https://${n.name}`), domain);
   const marked = rv.names.map((n) =>
-    wrongSelf(n) ? (changed++, { ...n, isSelf: false }) : n.isSelf || !nameIsSelf(n.name, rv.brandName, domain) ? n : (changed++, { ...n, isSelf: true }),
+    wrongSelf(n) ? (changed++, { ...n, isSelf: false }) : n.isSelf || !nameIsSelf(n.name, rv.brandName, domain, rv.aliases) ? n : (changed++, { ...n, isSelf: true }),
   );
   const selfAnswers = new Set(marked.filter((n) => n.isSelf).flatMap((n) => n.answers ?? []));
   idx = 0;
@@ -670,7 +728,7 @@ export function recheckNamedSelf<T extends { recommendVisibility?: RecommendVisi
     q.results = q.results.map((r) => {
       const i = idx++;
       const text = r.answer.toLowerCase();
-      if (!r.namedSelf || !legacy.some((w) => text.includes(w)) || namesSelfInText(r.answer, rv.brandName, domain) || selfAnswers.has(i)) return r;
+      if (!r.namedSelf || !legacy.some((w) => text.includes(w)) || namesSelfInText(r.answer, rv.brandName, domain, rv.aliases) || selfAnswers.has(i)) return r;
       changed++;
       return { ...r, namedSelf: false, advice: adviceFor(r, false) };
     });
@@ -685,8 +743,9 @@ export function mentionsSelf(
   brandName: string,
   domain: string,
   citations: { url: string; isSelf: boolean }[],
+  aliases: string[] = [],
 ): boolean {
-  return namesSelfInText(answer, brandName, domain) || citedSelfMark(answer, citations);
+  return namesSelfInText(answer, brandName, domain, aliases) || citedSelfMark(answer, citations);
 }
 
 // 正文有「[n]」指到你的網址。只代表 AI 拿你的頁當出處，那一行推的可能是別人（工具、平台），
@@ -697,8 +756,11 @@ function citedSelfMark(answer: string, citations: { url: string; isSelf: boolean
 
 // 一段文字有沒有寫到你：完整品牌名、網址名（4 字以上，太短的像 m2 會誤中 120m2）、網域。
 // AI 只寫簡稱（Round2）的，靠抽名字那步認出來再補（selfAnswers）
-export function namesSelfInText(answer: string, brandName: string, domain: string): boolean {
-  const text = compact(answer);
+// 網址裡的字不算「寫到你」：12-10 Simply，回答引用別家網址 …/simply-… 被算成有提到。自己的網域另外用原文比
+const URL_IN_TEXT = /https?:\/\/[^\s)\]）」]+|[\w-]+(?:\.[\w-]+)*\.(?:com|net|org|tw|jp|cn|hk|io|co|shop|store)(?:\/[^\s)\]）」]*)?/gi;
+export function namesSelfInText(answer: string, brandName: string, domain: string, aliases: string[] = []): boolean {
+  const text = compact(answer.replace(URL_IN_TEXT, ' '));
+  if (aliases.some((a) => text.includes(compact(a)))) return true;
   const b = compact(cleanBrandName(brandName));
   const stem = siteStem(domain);
   const root = domain.toLowerCase().replace(/^www\./, '');
@@ -722,6 +784,17 @@ export function sanitizeCustomQuestions(raw: unknown[], brandName: string): stri
 
 // 拿使用者勾好的題目去問 AI。2026-11-11 起健檢不自動問：題目由使用者從候選題（網友問過的、AI 產生的）勾，
 // 或自己寫，勾完才問。
+// AI 抽名字時標成「你」、又是品牌名其中一段的叫法（「Simply新普利酵素」裡的「新普利」），整份回答都拿來認。
+// 抽名字偶爾漏掉某一則，有這個就補得回來
+export function learnedAliases(names: RecommendedName[], brandName: string, aliases: string[] = []): string[] {
+  const b = compact(cleanBrandName(brandName));
+  const learned = names
+    .filter((n) => n.isSelf && n.kind !== 'channel')
+    .map((n) => n.name.trim())
+    .filter((n) => b.includes(compact(n)) && (/[^\x00-\x7f]/.test(n) ? [...compact(n)].length >= 2 : compact(n).length >= 4));
+  return [...new Set([...aliases, ...learned])];
+}
+
 export async function runRecommendVisibility(
   input: RecommendInput,
   origin: string,
@@ -749,7 +822,7 @@ export async function runRecommendVisibility(
         ...(google?.status === 'present' ? [{ a: google.answer, q: question }] : []),
       ];
       const results: RecommendAnswer[] = tagged.map(({ a, q }) => {
-        const named = mentionsSelf(a.answer, input.brandName, domain, a.citations);
+        const named = mentionsSelf(a.answer, input.brandName, domain, a.citations, input.aliases);
         return { ...a, query: q, namedSelf: named, advice: adviceFor(a, named) };
       });
       const p = byQuestion.get(question);
@@ -774,10 +847,11 @@ export async function runRecommendVisibility(
     // 告訴抽名字的模型這個站在賣什麼：11-12 aiqkangber（接案做自動化）問「電商訂單自動化推薦」，
     // 鼎新 A1、91APP、CYBERBIZ 這些賣現成系統的全被當成對手，競爭對手表看起來對手超強
     const about = [input.title, input.description, input.preview?.slice(0, 300), input.services?.slice(0, 400)].filter(Boolean).join('\n').slice(0, 1000);
-    names = await extractRecommendedNames(flat, input.brandName, domain, apiKey, about);
+    names = await extractRecommendedNames(flat, input.brandName, domain, apiKey, about, input.aliases);
   } catch {
     names = []; // 抽名字失敗不影響前面的結果，畫面上還有引用網域可看
   }
+  const aliases = learnedAliases(names, input.brandName, input.aliases);
   // 只靠引用標記算「點名你」的回答，用抽出來的名字再確認一次（抽名字失敗就維持原判斷）
   if (names.length > 0) {
     const selfAnswers = new Set(names.filter((n) => n.isSelf).flatMap((n) => n.answers));
@@ -786,11 +860,12 @@ export async function runRecommendVisibility(
     for (const q of questionsWithAnswers) {
       for (const r of q.results) {
         const idx = i++;
-        if (r.namedSelf && !namesSelfInText(r.answer, input.brandName, domain) && !selfAnswers.has(idx)) {
+        const inText = namesSelfInText(r.answer, input.brandName, domain, aliases);
+        if (r.namedSelf && !inText && !selfAnswers.has(idx)) {
           r.namedSelf = false;
           r.advice = adviceFor(r, false);
         }
-        else if (!r.namedSelf && (selfAnswers.has(idx) || ai.some((n) => n.answers.includes(idx) && r.answer.toLowerCase().includes(n.name)))) {
+        else if (!r.namedSelf && (inText || selfAnswers.has(idx) || ai.some((n) => n.answers.includes(idx) && r.answer.toLowerCase().includes(n.name)))) {
           r.namedSelf = true;
           r.advice = adviceFor(r, true);
         }
@@ -800,6 +875,7 @@ export async function runRecommendVisibility(
 
   return {
     brandName: input.brandName,
+    ...(aliases.length ? { aliases } : {}),
     questions: questionsWithAnswers,
     names,
     askedAt,
