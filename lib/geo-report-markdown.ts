@@ -171,7 +171,7 @@ export function buildReportMarkdown(job: AuditJob): string {
     out.push('');
 
     // 未被推薦原因，跟網頁版同一套（lib/geo-diagnosis.ts）
-    const d = buildDiagnosis(job.engine?.brandVisibility ?? [], rec);
+    const d = buildDiagnosis(job.engine?.brandVisibility ?? [], rec, rec.profile ?? job.brandInsights?.profile);
     out.push(`### 未被推薦原因：${d.conclusion}`);
     out.push('');
     out.push(`${GATE_SYMBOL[d.recognition.state]} ${d.recognition.line}`);

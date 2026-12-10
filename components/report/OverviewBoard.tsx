@@ -14,6 +14,7 @@ import {
 } from "./Charts";
 import { RivalMapMini, type RivalMapLike } from "./CompetitorCompare";
 import type { BrandProfile } from "@/lib/geo-brand-profile";
+import { knowsBrand } from "@/lib/geo-known-brand";
 import { KeywordCloud } from "./BrandProfile";
 import { SOURCE_LABEL, type SourceType } from "@/lib/geo-source-type";
 
@@ -124,7 +125,7 @@ export function OverviewBoard({
   onGo,
 }: {
   table: BrandTable;
-  brandChecks: { engine: string; citedSelf: boolean }[];
+  brandChecks: { engine: string; citedSelf: boolean; wrongEntity?: string }[];
   sentiment?: SentimentLike | null;
   profile?: BrandProfile | null;
   citedPages: { type: SourceType; count: number; brand: string; host: string }[];
@@ -228,10 +229,10 @@ export function OverviewBoard({
             ) : (
             <div className="flex h-full flex-wrap content-center gap-3">
               {brandChecks.map((b) => (
-                <div key={b.engine} className={`flex-1 rounded-xl border p-5 text-center ${b.citedSelf ? "border-ok/30 bg-ok/5" : "border-fail/30 bg-fail/5"}`}>
+                <div key={b.engine} className={`flex-1 rounded-xl border p-5 text-center ${knowsBrand(b, profile) ? "border-ok/30 bg-ok/5" : "border-fail/30 bg-fail/5"}`}>
                   <p className="text-[15px] text-ink2">{shortEngine(b.engine)}</p>
-                  <p className={`mt-2 text-[26px] font-bold ${b.citedSelf ? "text-ok" : "text-fail"}`}>{b.citedSelf ? "✓ 已辨識" : "✗ 未辨識"}</p>
-                  <p className="mt-1 text-[14px] text-ink3">你的官網</p>
+                  <p className={`mt-2 text-[26px] font-bold ${knowsBrand(b, profile) ? "text-ok" : "text-fail"}`}>{knowsBrand(b, profile) ? "✓ 認得" : "✗ 不認得"}</p>
+                  <p className="mt-1 text-[14px] text-ink3">{b.wrongEntity ? `認成 ${b.wrongEntity}` : b.citedSelf ? "有引用官網" : "沒引用官網"}</p>
                 </div>
               ))}
             </div>

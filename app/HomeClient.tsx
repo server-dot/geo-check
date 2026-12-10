@@ -43,6 +43,7 @@ import { QaSheet } from "@/components/report/QaSheet";
 import { GeoTrackerView } from "@/components/report/GeoTrackerView";
 import { SeoDetails, SeoOverview, useSeoReport } from "@/components/report/SeoReportPanel";
 import { ForumTags } from "@/components/report/ForumTags";
+import { knowsBrand } from "@/lib/geo-known-brand";
 import { SeoKeywords } from "@/components/report/SeoKeywords";
 import { OverviewBoard } from "@/components/report/OverviewBoard";
 import { MAX_PICK, MAX_PICK_ADMIN, QuestionPicker, type QuestionCandidates } from "@/components/report/QuestionPicker";
@@ -1321,7 +1322,7 @@ function ResponsesExplorer({
     }),
   );
   brandChecks.forEach((b, bi) =>
-    rows.push({ id: `b${bi}`, kind: "用名字問", qi: null, question: b.query, engine: shortEngine(b.engine), r: b, named: b.citedSelf, brands: [] }),
+    rows.push({ id: `b${bi}`, kind: "用名字問", qi: null, question: b.query, engine: shortEngine(b.engine), r: b, named: knowsBrand(b, rec.profile), brands: [] }),
   );
   // 「品牌評價」的引文有一部分出自這題，全文要放進來才追得到出處
   (rec.sentiment?.reviewAnswers ?? []).forEach((a, ai) =>
@@ -1849,7 +1850,7 @@ export default function HomeClient({
     ),
   );
   // 「AI 為什麼沒推薦你」三關：品牌題（第 1 關）＋推薦題與內容比對（第 2、3 關）
-  const diagnosis = recommend && engine ? buildDiagnosis(engine.brandVisibility, recommend) : null;
+  const diagnosis = recommend && engine ? buildDiagnosis(engine.brandVisibility, recommend, profile) : null;
   // 前十名＋「你排在十名外」的補列、長尾帶過，都在 CitationTable 裡處理
 
   return (
@@ -2202,6 +2203,7 @@ export default function HomeClient({
                     table={brandTable}
                     namedSelf={recommend?.namedSelfCount ?? 0}
                     brandChecks={engine.brandVisibility}
+                    profile={profile}
                     score={null}
                     sentiment={sentiment ? { pos: sentiment.themes.filter((t) => t.polarity === "positive").length, neg: sentiment.themes.filter((t) => t.polarity === "negative").length } : null}
                   />

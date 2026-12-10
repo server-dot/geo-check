@@ -5,6 +5,7 @@
 // 樣本很小：3 題 × 2 引擎＝6 個回答。6 個回答算百分比，「33%」其實就是 2 次，
 // 看起來很準其實是雜訊——所以這裡的數字一律寫成「次數／總數」，不寫百分比。
 
+import { knowsBrand, type BrandCheckLike, type ProfileLike } from "@/lib/geo-known-brand";
 import type { ReactNode } from "react";
 import { Icon, StatTile } from "./StatTile";
 import { brandSlugs, classifySource, SOURCE_LABEL, type SourceType } from "@/lib/geo-source-type";
@@ -274,17 +275,20 @@ export function OverviewKpis({
   table,
   namedSelf,
   brandChecks,
+  profile,
   score,
   sentiment,
 }: {
   table: BrandTable | null;
   namedSelf: number;
-  brandChecks: { citedSelf: boolean; engine?: string }[];
+  brandChecks: BrandCheckLike[];
+  profile?: ProfileLike | null;
   score: { score: number; grade: string; gradeLabel: string } | null;
   sentiment?: { pos: number; neg: number } | null;
 }) {
   const total = table?.total ?? 0;
-  const found = brandChecks.filter((b) => b.citedSelf).length;
+  const known = brandChecks.filter((b) => knowsBrand(b, profile)).length;
+  const cited = brandChecks.filter((b) => b.citedSelf).length;
   const rank = table?.selfRank ?? null;
   return (
     <div className="grid grid-cols-4 gap-4">
@@ -303,11 +307,11 @@ export function OverviewKpis({
       {brandChecks.length > 0 ? (
         <Kpi
           label="AI 認得你"
-          value={`${found}/${brandChecks.length}`}
+          value={`${known}/${brandChecks.length}`}
           unit="家 AI"
-          note="用你的名字問，找得到你的官網"
-          tone={found === 0 ? "fail" : found === brandChecks.length ? "ok" : "warn"}
-          visual={<EngineDots items={brandChecks.map((b, i) => ({ label: shortEngine(b.engine ?? `AI ${i + 1}`), ok: b.citedSelf }))} />}
+          note={`其中 ${cited} 家有引用你的官網`}
+          tone={known === 0 ? "fail" : known === brandChecks.length ? "ok" : "warn"}
+          visual={<EngineDots items={brandChecks.map((b, i) => ({ label: shortEngine(b.engine ?? `AI ${i + 1}`), ok: knowsBrand(b, profile) }))} />}
         />
       ) : (
         <Kpi label="AI 認得你" value="—" note="這次沒用你的名字問" tone="none" />

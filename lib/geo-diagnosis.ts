@@ -1,4 +1,5 @@
 import type { ContentMatch } from './geo-content-match';
+import { knowsBrand, type BrandCheckLike, type ProfileLike } from './geo-known-brand';
 import { isThirdPartySource } from './geo-citation-sources';
 
 // ── GEO：「未被推薦原因」───────────────────────────────────
@@ -110,14 +111,14 @@ export interface DiagnosisInput {
 
 const MAX_RIVALS = 3;
 
-export function buildDiagnosis(brand: { citedSelf: boolean }[], rec: DiagnosisInput): Diagnosis {
-  const found = brand.filter((b) => b.citedSelf).length;
+export function buildDiagnosis(brand: BrandCheckLike[], rec: DiagnosisInput, profile?: ProfileLike | null): Diagnosis {
+  const found = brand.filter((b) => knowsBrand(b, profile)).length;
   const recognition =
     brand.length === 0
       ? { state: 'unknown' as const, line: '這次沒用品牌名問 AI', found, total: 0 }
       : found > 0
-        ? { state: 'pass' as const, line: `用品牌名直接問，${found}/${brand.length} 家 AI 找得到你的網站`, found, total: brand.length }
-        : { state: 'fail' as const, line: `用品牌名直接問，${brand.length} 家 AI 都找不到你的網站`, found, total: brand.length };
+        ? { state: 'pass' as const, line: `用品牌名直接問，${found}/${brand.length} 家 AI 認得你`, found, total: brand.length }
+        : { state: 'fail' as const, line: `用品牌名直接問，${brand.length} 家 AI 都不認得你`, found, total: brand.length };
 
   // names[].answers 是「題目依序攤平」之後的回答位置，換算回每題的範圍
   let offset = 0;
@@ -147,7 +148,7 @@ export function buildDiagnosis(brand: { citedSelf: boolean }[], rec: DiagnosisIn
   const pageButNot = rows.filter((r) => r.named === 0 && r.match?.verdict === 'yes').length;
 
   const parts: string[] = [];
-  if (recognition.state === 'fail') parts.push('用品牌名問，AI 都找不到你的網站');
+  if (recognition.state === 'fail') parts.push('用品牌名問，AI 都不認得你');
   parts.push(namedQ === 0 ? `${n} 題 AI 都沒有推你` : namedQ === n ? `${n} 題 AI 都推過你` : `${n} 題裡，AI 在 ${namedQ} 題推過你`);
   if (noPage > 0) parts.push(`${noPage} 題你網站上沒有相關的頁`);
   if (pageButNot > 0) parts.push(`${pageButNot} 題你有頁在講，AI 推了別人`);
@@ -188,7 +189,7 @@ function buildReason(
   if (r.total > 0 && r.named === r.total) return make('recommended', 'pass', `${r.total} 家 AI 都在答案裡推了你。`);
   const some = r.named > 0 ? `${r.total} 家 AI 裡有 ${r.total - r.named} 家沒推你。` : '';
   if (recognition === 'fail')
-    return make('unknown-brand', 'fail', `${some}直接用品牌名問，AI 都找不到你的官網。AI 還不認得你，推薦的時候就不會想到你。`, {
+    return make('unknown-brand', 'fail', `${some}直接用品牌名問，AI 都答不出你是誰，推薦的時候就不會想到你。`, {
       advice: '可以先讓 AI 認得你：官網首頁清楚寫出品牌名、在做什麼、服務誰。',
     });
   if (!r.match) return make('no-match', 'unknown', `${some}這題沒比對到你網站上的頁，判斷不出是卡在哪裡。`);
