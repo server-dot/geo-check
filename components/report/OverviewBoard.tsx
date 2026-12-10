@@ -46,7 +46,7 @@ export function Card({ title, sub, right, children, className = "" }: { title: s
   );
 }
 
-function GoLink({ label = "看完整", onClick }: { label?: string; onClick: () => void }) {
+export function GoLink({ label = "看完整", onClick }: { label?: string; onClick: () => void }) {
   return (
     <button type="button" onClick={onClick} className="shrink-0 text-[14px] font-medium text-goldInk hover:underline">
       {label} →

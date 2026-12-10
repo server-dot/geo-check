@@ -265,6 +265,7 @@ interface SchemaTypeCard {
 type JobStatus = "engine" | "crawling" | "analyzing" | "completed" | "failed";
 
 interface StatusResponse {
+  seoReportFixture?: import("@/components/report/SeoReportPanel").Report; // 只有本機 ?fixture= 的檔案會帶
   ok?: boolean;
   status: JobStatus;
   message: string;
@@ -795,19 +796,19 @@ function SchemaTypeCardView({ card }: { card: SchemaTypeCard }) {
   const missingLabels = card.fields.filter((f) => !f.present).map((f) => f.label);
 
   return (
-    <div className="rounded-[10px] border border-ink/15 bg-card p-4">
+    <div className="rounded-xl border border-line bg-card p-4">
       <div className="flex flex-wrap items-center gap-2">
-        <span className={`mono rounded-full border px-2 py-0.5 text-xs font-medium ${ui.badge}`}>{ui.text}</span>
-        <p className="text-sm font-semibold text-ink">{SCHEMA_TYPE_LABEL[card.type] ?? card.type}</p>
-        <span className="text-xs text-ink3">出現在 {card.pageCount} 頁</span>
+        <span className={`mono rounded-full border px-2 py-0.5 text-[14px] font-medium ${ui.badge}`}>{ui.text}</span>
+        <p className="text-[16px] font-bold text-ink">{SCHEMA_TYPE_LABEL[card.type] ?? card.type}</p>
+        <span className="text-[14px] text-ink3">出現在 {card.pageCount} 頁</span>
         {missingLabels.length > 0 && (
-          <span className="text-xs text-warn">缺：{missingLabels.join("、")}</span>
+          <span className="text-[14px] text-warn">缺：{missingLabels.join("、")}</span>
         )}
       </div>
 
       <dl className="mt-3">
         {card.fields.map((f) => (
-          <div key={f.label} className="border-b border-line2 py-1.5 text-sm">
+          <div key={f.label} className="border-b border-line2 py-1.5 text-[15px]">
             <div className="flex items-baseline justify-between gap-3">
               <dt className="shrink-0 text-ink3">{f.label}</dt>
               <dd className={`truncate text-right ${f.present ? "text-ink2" : "font-medium text-warn"}`}>
@@ -815,7 +816,7 @@ function SchemaTypeCardView({ card }: { card: SchemaTypeCard }) {
               </dd>
             </div>
             {!f.present && f.suggestedValue && (
-              <div className="mt-1 flex items-center justify-end gap-1.5 text-xs text-ink2">
+              <div className="mt-1 flex items-center justify-end gap-1.5 text-[14px] text-ink2">
                 <span className="truncate">💡 頁面裡找到：{f.suggestedValue}</span>
                 <CopyButton text={f.suggestedValue} />
               </div>
@@ -833,12 +834,12 @@ function SchemaTypeCardView({ card }: { card: SchemaTypeCard }) {
       <button
         type="button"
         onClick={() => setExpanded((v) => !v)}
-        className="mono mt-3 text-xs text-ink3 underline decoration-limeDark decoration-2 underline-offset-2 hover:text-ink"
+        className="mono mt-3 text-[14px] text-ink3 underline decoration-limeDark decoration-2 underline-offset-2 hover:text-ink"
       >
         {expanded ? "收起" : "查看"}原始 JSON-LD
       </button>
       {expanded && (
-        <pre className="mono mt-2 max-h-64 overflow-auto rounded-lg border border-line bg-paper p-3 text-xs leading-relaxed text-ink2">
+        <pre className="mono mt-2 max-h-64 overflow-auto rounded-lg border border-line bg-paper p-3 text-[14px] leading-relaxed text-ink2">
           {JSON.stringify(card.sampleNode, null, 2)}
         </pre>
       )}
@@ -920,21 +921,20 @@ function SchemaSection({
   const needsLocalBizNote = !!localBizCheck && localBizCheck.status !== "ok" && !hasLocalBizCard;
 
   return (
-    <div className="mt-6">
-      <h2 className="eyebrow mb-3">結構化資料</h2>
-      <div className="rounded-[10px] border border-line bg-card p-6">
+    <div>
+      <div className="rounded-xl border border-line bg-card p-5 shadow-[0_1px_3px_rgba(48,60,84,.07)]">
         <div className="mb-4 flex gap-4 border-b border-line2">
           {(
             [
-              ["search", "🔍 檢索"],
-              ["generate", "✨ 生成/補完"],
+              ["search", "目前有的"],
+              ["generate", "生成／補上"],
             ] as const
           ).map(([key, label]) => (
             <button
               key={key}
               type="button"
               onClick={() => setTab(key)}
-              className={`mono -mb-px border-b-2 px-1 pb-2 text-sm font-medium ${
+              className={`-mb-px border-b-2 px-1 pb-2 text-[15px] font-medium ${
                 tab === key ? "border-limeDark text-ink" : "border-transparent text-ink3 hover:text-ink2"
               }`}
             >
@@ -946,7 +946,7 @@ function SchemaSection({
         {tab === "search" && (
           <>
             {schemaCards.length === 0 && schemaCheck && (
-              <div className="rounded-[10px] border border-ink/15 bg-card">
+              <div className="rounded-xl border border-ink/15 bg-card">
                 <CheckRow c={schemaCheck} origin={origin} />
               </div>
             )}
@@ -960,7 +960,7 @@ function SchemaSection({
             )}
 
             {needsLocalBizNote && (
-              <div className={`rounded-[10px] border border-ink/15 bg-card ${schemaCards.length > 0 ? "mt-3" : ""}`}>
+              <div className={`rounded-xl border border-ink/15 bg-card ${schemaCards.length > 0 ? "mt-3" : ""}`}>
                 <CheckRow c={localBizCheck!} origin={origin} />
               </div>
             )}
@@ -1586,7 +1586,7 @@ export default function HomeClient({
   // ref 改值不會重繪，但「AI 可讀版」連結要跟著這次健檢的 id 出現在畫面上，所以另外存一份 state
   const [reportJobId, setReportJobId] = useState<string | null>(null);
   // SEO 健檢的新報告（12-03）：總覽、深度健檢明細共用
-  const seoReport = useSeoReport(status?.kind === "seo" && status.status === "completed" ? reportJobId : null);
+  const seoReport = useSeoReport(status?.kind === "seo" && status.status === "completed" ? reportJobId : null, status?.seoReportFixture);
   const [recommendOverride, setRecommendOverride] = useState<RecommendVisibility | null>(null);
   // 問過推薦題之後按「換題目重問」：在結果上方打開勾選清單
   const [repick, setRepick] = useState(false);
@@ -1648,6 +1648,7 @@ export default function HomeClient({
         if (d) {
           const k: AuditKind = new URLSearchParams(window.location.search).get("kind") === "seo" ? "seo" : d.kind ?? "geo";
           setStatus({ ...(d as StatusResponse), kind: k });
+          setKind(k);
           setReportPage(k === "seo" ? "seo-overview" : "overview");
           setUrl(d.url ?? "");
         }
@@ -2081,9 +2082,8 @@ export default function HomeClient({
                   <span className="flex items-center gap-1.5">
                     {/* eslint-disable-next-line @next/next/no-img-element -- 固定素材 */}
                     <img src="/stack-mark.png" alt="" className="h-[24px] w-auto" />
-                    <span className="text-[17px] font-black tracking-[0.06em] text-white">積木行銷</span>
+                    <span className="text-[17px] font-bold text-white">積木行銷 網站健檢</span>
                   </span>
-                  <span className="text-[16px] font-bold text-paper">GEO 健檢</span>
                 </a>
                 {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
                 <a href="/" className="report-shell-link mt-2 inline-block text-[14px]">← 回首頁</a>
@@ -2399,7 +2399,7 @@ export default function HomeClient({
             {/* SEO 健檢：多頁爬蟲＋23 項規則＋結構化資料，每項附改善建議 */}
             {reportKind === "seo" && (
               <DashSection id="seo-overview" title="SEO 總覽" desc="各類分數、最需要先處理的問題、馬上就能改的項目">
-                {reportJobId && <SeoOverview s={seoReport} admin={!!me?.admin} jobId={reportJobId} />}
+                {(reportJobId || seoReport.report) && <SeoOverview s={seoReport} admin={!!me?.admin} jobId={reportJobId ?? ""} onGo={goPage} />}
               </DashSection>
             )}
             {reportKind === "seo" && (

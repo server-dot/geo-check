@@ -19,7 +19,7 @@ const MAX = 3;
 function Headline({ rows }: { rows: KeywordRank[] }) {
   const hit = rows.filter((r) => r.selfRank);
   return (
-    <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 rounded-[10px] border border-line bg-card px-5 py-4">
+    <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 rounded-xl border border-line bg-card shadow-[0_1px_3px_rgba(48,60,84,.07)] px-5 py-4">
       <p className="text-[17px] font-bold text-ink">
         查了 {rows.length} 個字，<span className={hit.length ? "text-[var(--goldInk)]" : "text-fail"}>{hit.length} 個</span>在 Google 第一頁
       </p>
@@ -91,7 +91,7 @@ function TopList({ items }: { items: KeywordRank["top"] }) {
 function Result({ r }: { r: KeywordRank }) {
   const [first, ...rest] = r.todos;
   return (
-    <div id={`kw-${encodeURIComponent(r.keyword)}`} className="scroll-mt-4 rounded-[10px] border border-line bg-card p-5">
+    <div id={`kw-${encodeURIComponent(r.keyword)}`} className="scroll-mt-4 rounded-xl border border-line bg-card shadow-[0_1px_3px_rgba(48,60,84,.07)] p-5">
       <div className="grid gap-5 sm:grid-cols-[110px_minmax(0,1fr)]">
         <div className={`flex flex-col items-center justify-center rounded-lg py-3 ${r.selfRank ? "bg-lime/25" : "bg-inset"}`}>
           {r.selfRank ? (
@@ -207,7 +207,7 @@ export function SeoKeywords({ jobId, initial, onDone }: { jobId: string | null; 
 
   // 版面照 GEO 推薦題勾選（QuestionPicker）：單欄清單、深色勾選框、底部一顆主按鈕
   const picker = (
-      <div className="rounded-[10px] border border-line bg-card p-5">
+      <div className="rounded-xl border border-line bg-card shadow-[0_1px_3px_rgba(48,60,84,.07)] p-5">
         <h3 className="text-[16px] font-semibold text-ink">
           客人可能會搜的字 <span className="font-normal text-ink3">從你的網站推估，勾最多 {MAX} 個</span>
         </h3>
@@ -268,7 +268,7 @@ export function SeoKeywords({ jobId, initial, onDone }: { jobId: string | null; 
         {results.map((r) => (
           <Result key={r.keyword} r={r} />
         ))}
-        <details className="rounded-[10px] border border-line bg-card px-5 py-3">
+        <details className="rounded-xl border border-line bg-card shadow-[0_1px_3px_rgba(48,60,84,.07)] px-5 py-3">
           <summary className="cursor-pointer text-[15px] font-medium text-ink2">換關鍵字重查</summary>
           <div className="mt-3">{picker}</div>
         </details>

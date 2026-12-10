@@ -4,13 +4,31 @@
 // 12-04 起按「產生 SEO 報告」才跑（不再健檢完自動跑）；SEO 總覽、深度健檢明細兩頁都用這份。
 // 總覽：總分、7 類分數條、最需要先處理（紅框）、馬上就能改（綠框）、下載。明細：各類做得好／需要改善，每條附原文和建議做法。
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { SeoIssue, SeoReport } from "@/lib/seo-report";
+import { Card, GoLink } from "./OverviewBoard";
 
 export type Report = SeoReport & { overall: number };
-const color = (n: number) => (n >= 80 ? "#1f8a4c" : n >= 60 ? "#c26a12" : "#c0392b");
+// 12-10 小積木：SEO 跟 GEO 是兩份報告、不合併，但風格要一致 → 卡片、燈號、標籤都用 GEO 總覽那套。
+// 燈號一律「符號＋顏色」（金紅色盲下同色）
+const tone = (n: number | null) =>
+  n === null
+    ? { mark: "?", text: "text-ink3", bar: "bg-line" }
+    : n >= 80
+      ? { mark: "✓", text: "text-ok", bar: "bg-ok" }
+      : n >= 60
+        ? { mark: "!", text: "text-warn", bar: "bg-warn" }
+        : { mark: "✗", text: "text-fail", bar: "bg-fail" };
 const ORDER = ["緊急", "高", "中", "低"];
-const TAG: Record<SeoIssue["priority"], string> = { 緊急: "#c0392b", 高: "#d35400", 中: "#9a7d0a", 低: "#6b7480" };
+const TAG: Record<SeoIssue["priority"], string> = {
+  緊急: "border-fail bg-fail text-white",
+  高: "border-fail/30 bg-fail/10 text-fail",
+  中: "border-warn/30 bg-warn/10 text-warn",
+  低: "border-line bg-inset text-ink2",
+};
+function PriorityTag({ p }: { p: SeoIssue["priority"] }) {
+  return <span className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[13px] font-semibold ${TAG[p]}`}>{p}</span>;
+}
 const todo = (i: SeoIssue) => {
   const f = i.fix.split("。")[0].replace(/[；;].*$/, "");
   return f.length < 12 ? `${i.title}：${f}` : f;
@@ -25,7 +43,8 @@ export interface SeoReportState {
 }
 
 // 兩頁共用一份狀態（在 HomeClient 呼叫一次）
-export function useSeoReport(jobId: string | null): SeoReportState {
+// fixture：本機 ?fixture= 載入的報告，沒有 jobId 也看得到畫面
+export function useSeoReport(jobId: string | null, fixture?: Report | null): SeoReportState {
   const [report, setReport] = useState<Report | null>(null);
   const [busy, setBusy] = useState<"" | "load" | "run">("load");
   const [step, setStep] = useState("");
@@ -72,7 +91,7 @@ export function useSeoReport(jobId: string | null): SeoReportState {
     setTick((n) => n + 1);
   }
 
-  return { report, busy, step, err, start };
+  return { report: report ?? fixture ?? null, busy, step, err, start };
 }
 
 const allIssues = (r: Report) => r.categories.flatMap((c) => c.issues.map((i) => ({ ...i, cat: c.name }))).sort((a, b) => ORDER.indexOf(a.priority) - ORDER.indexOf(b.priority));
@@ -82,13 +101,13 @@ function Pending({ s }: { s: SeoReportState }) {
   if (s.busy === "load") return <p className="text-[15px] text-ink3">讀取中…</p>;
   if (s.busy === "run")
     return (
-      <div className="rounded-xl border border-line bg-card p-5">
+      <div className="rounded-xl border border-line bg-card p-5 shadow-[0_1px_3px_rgba(48,60,84,.07)]">
         <p className="text-[16px] font-semibold text-ink">正在產生 SEO 報告（約 3 分鐘）</p>
         <p className="mt-1 text-[15px] text-ink2">{s.step || "讀網站地圖、抽查頁面、量手機速度…"}</p>
       </div>
     );
   return (
-    <div className="rounded-xl border border-line bg-card p-5">
+    <div className="rounded-xl border border-line bg-card p-5 shadow-[0_1px_3px_rgba(48,60,84,.07)]">
       {s.err && <p className="mb-2 text-[15px] text-fail">{s.err}</p>}
       <p className="text-[15px] text-ink2">讀完整份網站地圖、抽查各類頁面、點開首頁選單每個連結、讀商品和文章內容、量手機速度，整理成各類分數、要先處理的問題和改善時程。約 3 分鐘。</p>
       <button type="button" onClick={() => void s.start()} className="btn-lime mt-4 px-5 py-2.5 text-[15px]">
@@ -98,80 +117,82 @@ function Pending({ s }: { s: SeoReportState }) {
   );
 }
 
-export function SeoOverview({ s, admin, jobId }: { s: SeoReportState; admin: boolean; jobId: string }) {
+function IssueList({ rows, empty }: { rows: { key: string; text: string; side: ReactNode }[]; empty: string }) {
+  if (!rows.length) return <p className="text-[15px] text-ink2">{empty}</p>;
+  return (
+    <ol>
+      {rows.map((r, k) => (
+        <li key={r.key} className="flex items-baseline gap-3 border-t border-line py-2.5 text-[15px] first:border-t-0 first:pt-0 last:pb-0">
+          <span className="w-4 shrink-0 text-right font-bold text-ink3 tabular-nums">{k + 1}</span>
+          <span className="min-w-0 flex-1 text-ink">{r.text}</span>
+          {r.side}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+export function SeoOverview({ s, admin, jobId, onGo }: { s: SeoReportState; admin: boolean; jobId: string; onGo: (page: string) => void }) {
   const r = s.report;
   if (!r) return <Pending s={s} />;
   const issues = allIssues(r);
   const top = issues.slice(0, 5);
   const quick = issues.filter((i) => i.quick).slice(0, 5);
+  const t = tone(r.overall);
   return (
     <div className="space-y-5">
-      {s.err && <p className="text-[15px] text-fail">{s.err}</p>}
+      {s.err && <p className="text-[15px] text-fail">✗ {s.err}</p>}
       <div className="flex flex-wrap items-center gap-3">
         <span className="text-[14px] text-ink3">
-          {new Date(r.checkedAt).toLocaleDateString("zh-TW")}・{r.siteKind}
+          {new Date(r.checkedAt).toLocaleDateString("zh-TW")}　·　{r.siteKind}
         </span>
         <span className="flex-1" />
-        <a href={`/api/seo/report?jobId=${encodeURIComponent(jobId)}&format=html`} className="btn-lime px-4 py-2 text-[15px]" style={{ color: "#1f2430" }}>
+        <a href={`/api/seo/report?jobId=${encodeURIComponent(jobId)}&format=html`} className="btn-lime">
           下載報告
         </a>
         {admin && (
-          <button type="button" onClick={() => void s.start()} className="rounded-full border border-line bg-card px-4 py-2 text-[15px] text-ink2 hover:border-ink">
+          <button type="button" onClick={() => void s.start()} className="btn-line bg-card">
             重新產生
           </button>
         )}
       </div>
-      <div className="grid gap-5 lg:grid-cols-[220px_minmax(0,1fr)]">
-        <div className="flex flex-col items-center justify-center rounded-xl border border-line bg-card p-5">
-          <span className="text-[56px] font-bold leading-none tabular-nums" style={{ color: color(r.overall) }}>
-            {r.overall}
-          </span>
-          <span className="mt-1 text-[14px] text-ink3">/ 100　SEO 健康分數</span>
+      <div className="grid grid-cols-12 gap-5">
+        <div className="relative col-span-3 flex flex-col justify-center overflow-hidden rounded-xl border border-line bg-card px-6 py-5 shadow-[0_1px_3px_rgba(48,60,84,.07)]">
+          <span className={`absolute inset-y-0 left-0 w-1 ${t.bar}`} />
+          <p className="text-[14px] font-medium text-ink3">SEO 健康分數</p>
+          <p className="mt-2 flex items-baseline gap-1.5">
+            <span className="text-[56px] leading-none font-bold tracking-tight text-ink tabular-nums">{r.overall}</span>
+            <span className="text-[15px] text-ink3">/ 100</span>
+          </p>
+          <p className="mt-3 text-[14px] text-ink2">{issues.length ? `${issues.length} 個地方可以改` : "沒查到要改的地方"}</p>
         </div>
-        <div className="space-y-2.5 rounded-xl border border-line bg-card p-5">
-          {r.categories.map((c) => (
-            <div key={c.id} className="grid grid-cols-[120px_minmax(0,1fr)_44px] items-center gap-3 text-[15px]">
-              <span className="text-ink2">{c.name}</span>
-              <span className="h-3 overflow-hidden rounded-full bg-inset">
-                <span className="block h-full rounded-full" style={{ width: `${c.score ?? 0}%`, background: c.score === null ? "#c8ccd4" : color(c.score) }} />
-              </span>
-              <b className="text-right tabular-nums" style={{ color: c.score === null ? "#8a93a3" : color(c.score) }}>
-                {c.score ?? "—"}
-              </b>
-            </div>
-          ))}
-        </div>
-      </div>
-      <div className="grid gap-5 lg:grid-cols-2">
-        <div className="rounded-xl border-l-[6px] p-5" style={{ borderColor: "#c0392b", background: "#fdecea" }}>
-          <p className="text-[16px] font-bold text-ink">最需要優先處理</p>
-          {top.length ? (
-            <ol className="mt-2 list-decimal space-y-1.5 pl-5 text-[15px] text-ink">
-              {top.map((i) => (
-                <li key={i.cat + i.title}>
-                  {i.title}
-                  <span className="ml-2 text-[13px] text-ink3">
-                    {i.cat}・{i.priority}
+        <Card title="各類分數" sub="每一類滿分 100" right={<GoLink onClick={() => onGo("audit")} />} className="col-span-9">
+          <div className="space-y-3">
+            {r.categories.map((c) => {
+              const ct = tone(c.score);
+              return (
+                <div key={c.id} className="grid grid-cols-[130px_minmax(0,1fr)_64px] items-center gap-3 text-[15px]">
+                  <span className="text-ink">{c.name}</span>
+                  <span className="h-3 overflow-hidden rounded-full bg-inset">
+                    <span className={`block h-full rounded-full ${ct.bar}`} style={{ width: `${c.score ?? 0}%` }} />
                   </span>
-                </li>
-              ))}
-            </ol>
-          ) : (
-            <p className="mt-2 text-[15px] text-ink2">這次沒查到要改的地方。</p>
-          )}
-        </div>
-        <div className="rounded-xl border-l-[6px] p-5" style={{ borderColor: "#27ae60", background: "#eaf7ee" }}>
-          <p className="text-[16px] font-bold text-ink">馬上就能改</p>
-          {quick.length ? (
-            <ol className="mt-2 list-decimal space-y-1.5 pl-5 text-[15px] text-ink">
-              {quick.map((i) => (
-                <li key={i.cat + i.title}>{todo(i)}</li>
-              ))}
-            </ol>
-          ) : (
-            <p className="mt-2 text-[15px] text-ink2">沒有。</p>
-          )}
-        </div>
+                  <span className="flex items-baseline justify-end gap-1.5">
+                    <span className={`font-bold ${ct.text}`}>{ct.mark}</span>
+                    <b className="w-8 text-right text-ink tabular-nums">{c.score ?? "—"}</b>
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </Card>
+      </div>
+      <div className="grid grid-cols-2 gap-5">
+        <Card title="最需要優先處理" sub="照優先度排，最多列 5 個" right={<GoLink onClick={() => onGo("audit")} />}>
+          <IssueList empty="這次沒查到要改的地方。" rows={top.map((i) => ({ key: i.cat + i.title, text: i.title, side: <PriorityTag p={i.priority} /> }))} />
+        </Card>
+        <Card title="馬上就能改" sub="花的時間少、效果明顯">
+          <IssueList empty="沒有。" rows={quick.map((i) => ({ key: i.cat + i.title, text: todo(i), side: null }))} />
+        </Card>
       </div>
     </div>
   );
@@ -184,43 +205,41 @@ export function SeoDetails({ s, onSchema }: { s: SeoReportState; onSchema?: () =
     <div className="space-y-5">
       {r.categories.map((c) => {
         const issues = [...c.issues].sort((a, b) => ORDER.indexOf(a.priority) - ORDER.indexOf(b.priority));
+        const ct = tone(c.score);
         return (
-          <section key={c.id} className="rounded-xl border border-line bg-card p-5">
-            <div className="flex items-baseline gap-3 border-b border-line pb-2">
-              <h3 className="text-[18px] font-bold text-ink">{c.name}</h3>
-              <b className="tabular-nums" style={{ color: c.score === null ? "#8a93a3" : color(c.score) }}>
-                {c.score === null ? "沒查到" : `${c.score} 分`}
-              </b>
+          <section key={c.id} className="overflow-hidden rounded-xl border border-line bg-card shadow-[0_1px_3px_rgba(48,60,84,.07)]">
+            <div className="flex items-baseline gap-3 px-5 py-4">
+              <h3 className="text-[16px] font-bold text-ink">{c.name}</h3>
+              <span className={`text-[15px] font-bold tabular-nums ${ct.text}`}>
+                {ct.mark} {c.score === null ? "沒查到" : `${c.score} 分`}
+              </span>
               <span className="flex-1" />
-              {c.id === "schema" && onSchema && (
-                <button type="button" onClick={onSchema} className="text-[14px] text-ink2 underline underline-offset-2 hover:text-ink">
-                  看缺哪些欄位、直接生成 →
-                </button>
-              )}
+              {c.id === "schema" && onSchema && <GoLink label="看缺哪些欄位、直接生成" onClick={onSchema} />}
             </div>
-            {c.good.length > 0 && (
-              <ul className="mt-3 space-y-1 text-[15px] text-ok">
-                {c.good.map((g) => (
-                  <li key={g}>✓ {g}</li>
-                ))}
-              </ul>
-            )}
             {issues.map((i) => (
-              <div key={i.title} className="mt-3 rounded-lg border-l-[5px] bg-inset px-4 py-3 text-[15px]" style={{ borderColor: TAG[i.priority] }}>
-                <p className="flex flex-wrap items-center gap-2">
-                  <b className="text-ink">{i.title}</b>
-                  <span className="rounded px-2 text-[13px] text-white" style={{ background: TAG[i.priority] }}>
-                    {i.priority}
-                  </span>
+              <div key={i.title} className="border-t border-line px-5 py-4 text-[15px] leading-relaxed">
+                <p className="flex flex-wrap items-center gap-2.5">
+                  <b className="text-[16px] text-ink">{i.title}</b>
+                  <PriorityTag p={i.priority} />
                 </p>
                 <p className="mt-1 text-ink2">{i.detail}</p>
-                <p className="mt-1 text-ink">
-                  <b>建議做法：</b>
+                <p className="mt-2 rounded-lg bg-paper px-4 py-2.5 text-ink">
+                  <b className="mr-2 text-goldInk">建議做法</b>
                   {i.fix}
                 </p>
               </div>
             ))}
-            {!issues.length && c.score !== null && <p className="mt-3 text-[15px] text-ink3">這次沒查到要改的地方。</p>}
+            {c.good.length > 0 && (
+              <ul className="space-y-1 border-t border-line px-5 py-4 text-[15px] text-ink2">
+                {c.good.map((g) => (
+                  <li key={g} className="flex gap-2">
+                    <span className="font-bold text-ok" aria-hidden="true">✓</span>
+                    {g}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {!issues.length && !c.good.length && c.score !== null && <p className="border-t border-line px-5 py-4 text-[15px] text-ink3">這次沒查到要改的地方。</p>}
           </section>
         );
       })}
