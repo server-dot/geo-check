@@ -223,6 +223,9 @@ function Kpi({
   );
 }
 
+// 還沒問推薦題時的大字：「—」看不出是沒資料還是沒問（12-10 小積木）
+const NOT_ASKED = <span className="text-[24px] tracking-normal text-ink3">尚未提問</span>;
+
 // 環形進度：part/whole
 export function Ring({ part, whole, color = "var(--lime)", size = 64 }: { part: number; whole: number; color?: string; size?: number }) {
   const r = 26;
@@ -302,7 +305,7 @@ export function OverviewKpis({
           visual={<Ring part={namedSelf} whole={total} />}
         />
       ) : (
-        <Kpi label="AI 推薦你" value="—" note="還沒選題目問 AI" tone="none" />
+        <Kpi label="AI 推薦你" value={NOT_ASKED} note="選題目問 AI 後就會有" tone="none" />
       )}
       {brandChecks.length > 0 ? (
         <Kpi
@@ -324,7 +327,7 @@ export function OverviewKpis({
           tone={rank === null ? "fail" : rank <= 3 ? "ok" : "warn"}
         />
       ) : (
-        <Kpi label="推薦排名" value="—" note="還沒選題目問 AI" tone="none" />
+        <Kpi label="推薦排名" value={NOT_ASKED} note="選題目問 AI 後就會有" tone="none" />
       )}
       {sentiment && (
         <Kpi
