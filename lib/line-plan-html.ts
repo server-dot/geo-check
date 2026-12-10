@@ -112,6 +112,19 @@ const dirIcon = (title: string) => DIR_ICON.find(([re]) => re.test(title)) ?? ['
 
 const ENGINES = ['Perplexity', 'ChatGPT', 'Google AI'] as const;
 
+// 同一張 Logo 會出現幾十次，每次都塞整張圖檔案會到 1.5MB：改成每張圖只在樣式裡放一份，各處用 class 共用。
+// print-color-adjust：列印／存 PDF 時瀏覽器預設不印背景圖，要開起來 Logo 才會在
+function shareImages(html: string): string {
+  const ids = new Map<string, number>();
+  const body = html.replace(/<img src="(data:image\/[^"]+)" alt="" width="([\d.]+)" height="([\d.]+)">/g, (_, src: string, w: string, h: string) => {
+    if (!ids.has(src)) ids.set(src, ids.size);
+    return `<i class="im im${ids.get(src)}" style="width:${w}px;height:${h}px"></i>`;
+  });
+  if (!ids.size) return html;
+  const css = `.im{display:block;flex:none;background:center/contain no-repeat;-webkit-print-color-adjust:exact;print-color-adjust:exact}${[...ids].map(([src, i]) => `.im${i}{background-image:url("${src}")}`).join('')}`;
+  return body.replace('</style>', () => `${css}\n</style>`);
+}
+
 export function buildPlanHtml(plan: LinePlan, forum: PlanForumPost[], logos: ForumLogos = {}, favicons: Record<string, string> = {}, pageTitles: Record<string, string> = {}): string {
   FAVICONS = favicons;
   const date = new Date(plan.checkedAt).toLocaleDateString('zh-TW');
@@ -246,7 +259,7 @@ export function buildPlanHtml(plan: LinePlan, forum: PlanForumPost[], logos: For
           .join('')}</tbody></table></div><p class="muted">${RIVAL_LEGEND}${mx.unread.length ? `　｜　${mx.unread.map(esc).join('、')} 的網站打不開，沒有列` : ''}</p>`, SEC_ICON.rivals, '#b8342c')
     : '';
 
-  return `<!DOCTYPE html>
+  return shareImages(`<!DOCTYPE html>
 <html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(plan.brand)} 作戰清單 ${esc(date)}</title>
 <style>
@@ -293,5 +306,5 @@ footer{color:var(--ink3);font-size:13px;margin-top:8px}
 <header><h1>${esc(plan.brand)} 作戰清單</h1><p>${esc(date)} 查詢</p></header>
 ${dirs}${pos}${todos}${forumSec}${rivals}
 <footer>積木 GEO 健檢產出。Google 名次和 AI 回答會隨時間變，以查詢當天為準。</footer>
-</main></body></html>`;
+</main></body></html>`);
 }
