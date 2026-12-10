@@ -360,36 +360,6 @@ export function LinePlan({ jobId }: { jobId: string }) {
             </div>
           </div>
 
-          {!!plan.directions?.length && (
-            <Section title="品牌作戰方略" note="接下來 3～6 個月先做這幾件事">
-              <ol className="divide-y divide-line">
-                {plan.directions.map((d, i) => (
-                  <li key={d.title} className="grid grid-cols-[28px_1fr] gap-x-2 py-4 first:pt-0 last:pb-0">
-                    <span className="text-[16px] font-bold text-ink3">{i + 1}</span>
-                    <div className="min-w-0">
-                      <p className="text-[16px] font-bold text-ink">{d.title}</p>
-                      <p className="mt-1 max-w-[72ch] text-ink2">
-                        {d.why}
-                        {/心得|口碑|社群/.test(d.title) && !!plan.forumPosts?.length && (
-                          <a href="#lp-forum" className="report-table-link ml-1.5 text-[14px]">看網友在問什麼 ↓</a>
-                        )}
-                      </p>
-                      <p className="mt-1.5 text-[14px] text-ink3">三個月後看：{d.check}</p>
-                      {d.evidence.length > 0 && (
-                        <details className="mt-1 text-[14px] text-ink3">
-                          <summary className="cursor-pointer">看依據</summary>
-                          <ul className="mt-1 list-disc pl-5">
-                            {d.evidence.map((e) => <li key={e}>{e}</li>)}
-                          </ul>
-                        </details>
-                      )}
-                    </div>
-                  </li>
-                ))}
-              </ol>
-            </Section>
-          )}
-
           <Section title="逐頁修改清單" note="照網頁分，點頁名打開那一頁">
             <TodoGroups plan={plan} />
           </Section>
@@ -454,6 +424,37 @@ export function LinePlan({ jobId }: { jobId: string }) {
           </div>
 
           {plan.rivals.length > 0 && <RivalSummary plan={plan} />}
+
+          {/* 12-10 Belle：方略放最下面，積木能服務的（逐頁修改）往上 */}
+          {!!plan.directions?.length && (
+            <Section title="品牌作戰方略" note="接下來 3～6 個月先做這幾件事">
+              <ol className="divide-y divide-line">
+                {plan.directions.map((d, i) => (
+                  <li key={d.title} className="grid grid-cols-[28px_1fr] gap-x-2 py-4 first:pt-0 last:pb-0">
+                    <span className="text-[16px] font-bold text-ink3">{i + 1}</span>
+                    <div className="min-w-0">
+                      <p className="text-[16px] font-bold text-ink">{d.title}</p>
+                      <p className="mt-1 max-w-[72ch] text-ink2">
+                        {d.why}
+                        {/心得|口碑|社群/.test(d.title) && !!plan.forumPosts?.length && (
+                          <a href="#lp-forum" className="report-table-link ml-1.5 text-[14px]">看網友在問什麼 ↑</a>
+                        )}
+                      </p>
+                      <p className="mt-1.5 text-[14px] text-ink3">三個月後看：{d.check}</p>
+                      {d.evidence.length > 0 && (
+                        <details className="mt-1 text-[14px] text-ink3">
+                          <summary className="cursor-pointer">看依據</summary>
+                          <ul className="mt-1 list-disc pl-5">
+                            {d.evidence.map((e) => <li key={e}>{e}</li>)}
+                          </ul>
+                        </details>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            </Section>
+          )}
 
           {/* 12-09 小積木：「這次沒查到的部分」不用標示；「換產品線重跑」看不懂，先封存（REPICK_ARCHIVED 改 false 就回來） */}
           {!REPICK_ARCHIVED && !lines && (

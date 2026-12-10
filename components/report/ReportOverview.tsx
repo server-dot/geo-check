@@ -424,7 +424,7 @@ export function ReportNav({
   active,
   onSelect,
 }: {
-  items: { id: string; label: string }[];
+  items: { id: string; label: string; next?: boolean }[]; // next：還沒做的下一步，標金色小標
   active: string;
   onSelect: (id: string) => void;
 }) {
@@ -441,6 +441,7 @@ export function ReportNav({
               className={`report-nav-link w-full text-left ${it.id === active ? "report-nav-link--active" : ""}`}
             >
               {it.label}
+              {it.next && <span className="ml-2 rounded-full bg-lime px-2 py-0.5 text-[13px] font-bold text-ink">下一步</span>}
             </button>
           </li>
         ))}

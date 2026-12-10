@@ -154,13 +154,13 @@ export function buildPlanHtml(plan: LinePlan, forum: PlanForumPost[], logos: For
       .map((k) => `<tr><td class="b">${esc(k.keyword)}</td><td class="nowrap"><span class="st ${typeof k.rank === 'number' ? 'y' : k.rank === 'failed' ? 'na' : 'n'}">${rankText(k.rank)}</span></td><td class="tops">${topsHtml(k.top)}</td>${k.ai.map((a) => aiCell(a.state)).join('')}</tr>`)
       .join('')}${askedHtml(plan.asked ?? [])}</tbody></table><p class="muted">${NO_DATA_NOTE}</p>`, SEC_ICON.position, '#2a78d6');
 
-  // ① 品牌作戰方略（原「大方向」）：12-09 小積木要一打開就先看到，名字要一看就懂；每條一張圖示卡，文字保留完整
+  // 品牌作戰方略（原「大方向」）：12-10 Belle 要放最下面，讓積木能服務的往上（12-09 原本放第一塊）；名字要一看就懂；每條一張圖示卡，文字保留完整
   const dirs = plan.directions?.length
     ? section('directions', '品牌作戰方略', '接下來 3～6 個月先做這幾件事',
         `<ol class="dirs">${plan.directions
           .map((d, i) => {
             const [, color, svg] = dirIcon(d.title);
-            return `<li class="dcard" style="border-top-color:${color}"><div class="dhead"><span class="ring" style="background:${color}1f;color:${color}"><svg viewBox="0 0 48 48" width="34" height="34" aria-hidden="true">${svg}</svg></span><div><span class="dn" style="color:${color}">方略 ${i + 1}</span><b>${esc(d.title)}</b></div></div><p>${esc(d.why)}${/心得|口碑|社群/.test(d.title) && forum.length ? ` <a href="#forum">看網友在問什麼 ↓</a>` : ''}</p><p class="check"><b>三個月後看</b>${esc(d.check)}</p>${d.evidence.length ? `<details><summary>看依據</summary><ul class="ev">${d.evidence.map((e) => `<li>${esc(e)}</li>`).join('')}</ul></details>` : ''}</li>`;
+            return `<li class="dcard" style="border-top-color:${color}"><div class="dhead"><span class="ring" style="background:${color}1f;color:${color}"><svg viewBox="0 0 48 48" width="34" height="34" aria-hidden="true">${svg}</svg></span><div><span class="dn" style="color:${color}">方略 ${i + 1}</span><b>${esc(d.title)}</b></div></div><p>${esc(d.why)}${/心得|口碑|社群/.test(d.title) && forum.length ? ` <a href="#forum">看網友在問什麼 ↑</a>` : ''}</p><p class="check"><b>三個月後看</b>${esc(d.check)}</p>${d.evidence.length ? `<details><summary>看依據</summary><ul class="ev">${d.evidence.map((e) => `<li>${esc(e)}</li>`).join('')}</ul></details>` : ''}</li>`;
           })
           .join('')}</ol>`, SEC_ICON.plan, '#8a5a05')
     : '';
@@ -304,7 +304,7 @@ footer{color:var(--ink3);font-size:13px;margin-top:8px}
 @media print{body{background:#fff}section,.card{break-inside:avoid}details{display:block}}
 </style></head><body><main>
 <header><h1>${esc(plan.brand)} 作戰清單</h1><p>${esc(date)} 查詢</p></header>
-${dirs}${pos}${todos}${forumSec}${rivals}
+${pos}${todos}${forumSec}${rivals}${dirs}
 <footer>積木 GEO 健檢產出。Google 名次和 AI 回答會隨時間變，以查詢當天為準。</footer>
 </main></body></html>`);
 }

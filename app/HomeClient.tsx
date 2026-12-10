@@ -2116,7 +2116,7 @@ export default function HomeClient({
                 ...(brandTable ? [{ id: "brands", label: "品牌推薦排名" }] : []),
                 ...(brandTable ? [{ id: "competitors", label: "競爭對手分析" }] : []),
                 ...(sentiment ? [{ id: "sentiment", label: "品牌評價" }] : []),
-                ...(recommend || candidates ? [{ id: "questions", label: "推薦題表現" }] : []),
+                ...(recommend || candidates ? [{ id: "questions", label: recommend ? "推薦題表現" : "選題目問 AI", next: !recommend }] : []),
                 ...(recommend ? [{ id: "responses", label: "AI 回答紀錄" }] : []),
                 ...(diagnosis ? [{ id: "why", label: "未被推薦原因" }] : []),
                 ...(citedDomains.length > 0 ? [{ id: "citations", label: "AI 參考網站" }] : []),
@@ -2199,6 +2199,19 @@ export default function HomeClient({
                 />
               ) : (
                 <>
+                  {/* 12-10 小積木：原本是數字卡下面一行小字，用戶不知道下一步要幹嘛 → 放最上面、金色、真的按鈕 */}
+                  {candidates && (
+                    <div className="mb-5 flex flex-wrap items-center gap-x-6 gap-y-4 rounded-xl border-2 border-lime bg-[var(--limeTint)] px-6 py-5">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[14px] font-bold text-goldInk">下一步</p>
+                        <p className="mt-0.5 text-[20px] font-bold text-ink">選題目，看 AI 會不會推薦你</p>
+                        <p className="mt-1 text-[15px] text-ink2">題目已經幫你列好，勾選就能問。問完才會有推薦排名、競爭對手、未被推薦原因。</p>
+                      </div>
+                      <button type="button" onClick={() => goPage("questions")} className="btn-lime shrink-0" style={{ fontSize: 17, padding: "14px 28px" }}>
+                        去選題目 →
+                      </button>
+                    </div>
+                  )}
                   <OverviewKpis
                     table={brandTable}
                     namedSelf={recommend?.namedSelfCount ?? 0}
@@ -2207,14 +2220,6 @@ export default function HomeClient({
                     score={null}
                     sentiment={sentiment ? { pos: sentiment.themes.filter((t) => t.polarity === "positive").length, neg: sentiment.themes.filter((t) => t.polarity === "negative").length } : null}
                   />
-                  {candidates && (
-                    <p className="mt-4 rounded-lg border border-line bg-card px-5 py-4 text-[16px] text-ink">
-                      推薦排名、競爭對手、未被推薦原因要先選題目問 AI。
-                      <button type="button" onClick={() => goPage("questions")} className="ml-2 font-semibold underline underline-offset-2">
-                        去選題目 →
-                      </button>
-                    </p>
-                  )}
                 </>
               )}
             </DashSection>
@@ -2300,7 +2305,7 @@ export default function HomeClient({
                 <div className="mt-12">
                   <DashSection
                     id="questions"
-                    title="推薦題表現"
+                    title="選題目問 AI"
                     desc={`勾最多 ${me?.admin ? MAX_PICK_ADMIN : MAX_PICK} 題問 Perplexity、ChatGPT、Google AI 摘要，看 AI 推薦誰。網友問過＝有人這樣問，不代表很多人問`}
                   >
                     <QuestionPicker<RecommendVisibility> admin={!!me?.admin} jobId={reportJobId} candidates={candidates} onDone={(r) => setRecommendOverride(r)} />
