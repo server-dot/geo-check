@@ -1,4 +1,5 @@
 import { hostnameOf, isSameSite, type VisibilityAnswer } from './geo-brand-visibility';
+import { parse, NodeType, type HTMLElement } from 'node-html-parser';
 import { paidFetch } from './paid-fetch';
 
 // ── Google AI 摘要（AI Overview）────────────────────────────
@@ -85,6 +86,7 @@ interface BdBlock {
   links?: { text?: string; link?: string }[];
 }
 export interface BdAio {
+  html?: string; // 同一次回應的原始網頁，本文以它為準
   texts?: BdBlock[];
   references?: { href?: string; title?: string }[];
 }
@@ -122,9 +124,91 @@ function bdLinks(blocks: BdBlock[], out: { url: string; title: string }[] = []):
   return out;
 }
 
+// 12-10：Bright Data 把 Google 網頁轉成 JSON 時會整段弄丟品牌名（標題還在、底下的品牌不見）。
+// 同一次回應對照 39 題，有 5 題網頁寫了品牌、JSON 沒有（未來美導入儀、新普利夜酵素…），反過來 0 題。
+// 所以摘要本文改讀同一次回應附的原始網頁，JSON 只拿來源清單；網頁結構變了找不到本文才退回 JSON。
+const AIO_BODY = '[data-subtree=aimc] [data-container-id=main-col]';
+const BLOCK_TAGS = new Set(['div', 'p', 'ul', 'ol', 'li', 'table', 'tr', 'section']);
+
+export function aioHtmlToText(html: string): string {
+  const root = parse(html).querySelector(AIO_BODY);
+  if (!root) return '';
+  let out = '';
+  const br = () => {
+    if (out && !out.endsWith('\n')) out += '\n';
+  };
+  const walk = (el: HTMLElement, depth: number) => {
+    for (const c of el.childNodes) {
+      if (c.nodeType === NodeType.TEXT_NODE) {
+        out += c.text.replace(/\[醒目顯示(?:開始|結束)\]/g, '').replace(/[\s\u00a0\u2060]+/g, ' ');
+        continue;
+      }
+      if (c.nodeType !== NodeType.ELEMENT_NODE) continue;
+      const e = c as HTMLElement;
+      const tag = (e.rawTagName ?? '').toLowerCase();
+      const style = (e.getAttribute('style') ?? '').replace(/\s/g, '');
+      // button＝段落後面的來源標籤（「my-best.com +1」），不是內文
+      if (/^(script|style|svg|button|noscript)$/.test(tag) || style.includes('display:none')) continue;
+      // 商品卡：只留商品名，價格、賣場、評分不是 Google 的推薦內容（賣場名會被誤認成品牌）
+      if (tag === 'a' && e.getAttribute('role') === 'button') {
+        const name = firstText(e);
+        br();
+        if (name) out += `**${name}**`;
+        br();
+        continue;
+      }
+      if (e.getAttribute('role') === 'heading' || /^h[1-6]$/.test(tag)) {
+        br();
+        const t = plain(e);
+        if (t) out += `**${t}**`;
+        br();
+        continue;
+      }
+      if (tag === 'li') {
+        br();
+        out += `${'  '.repeat(Math.max(0, depth - 1))}- `;
+        walk(e, depth);
+        br();
+        continue;
+      }
+      if (tag === 'td' || tag === 'th') {
+        walk(e, depth);
+        out += ' ';
+        continue;
+      }
+      const block = BLOCK_TAGS.has(tag) && !style.includes('display:contents');
+      // 清單項目裡的 div 不換行，不然「- 」會單獨一行
+      const fresh = /(?:^|\n)\s*- $/.test(out);
+      if (block && !fresh) br();
+      walk(e, tag === 'ul' || tag === 'ol' ? depth + 1 : depth);
+      if (block) br();
+    }
+  };
+  walk(root, 0);
+  return out
+    .replace(/\n+\s*AI 可能會出錯[\s\S]*$/, '') // 摘要底下的「複製／分享／良好的回應」按鈕
+    .replace(/\n+(?=\s*[：:、，。）])/g, '') // 句中的商品連結後面不該斷行
+    .split('\n')
+    .map((l) => l.trimEnd())
+    .filter((l) => l.trim() && l.trim() !== '-')
+    .join('\n\n');
+}
+
+function plain(e: HTMLElement): string {
+  return e.textContent.replace(/\[醒目顯示(?:開始|結束)\]/g, '').replace(/[\s\u00a0\u2060]+/g, ' ').trim();
+}
+
+function firstText(e: HTMLElement): string {
+  for (const c of e.childNodes) {
+    const t = c.nodeType === NodeType.TEXT_NODE ? c.text.trim() : c.nodeType === NodeType.ELEMENT_NODE ? firstText(c as HTMLElement) : '';
+    if (t) return t;
+  }
+  return '';
+}
+
 // 回傳：undefined＝這次失敗（要重試或退回 SerpApi）；null＝Google 這題沒給 AI 摘要；其他＝摘要
 async function brightData(question: string, key: string, zone: string): Promise<BdAio | null | undefined> {
-  const url = `https://www.google.com.tw/search?q=${encodeURIComponent(question)}&hl=zh-TW&gl=tw&brd_ai_overview=2&brd_json=1`;
+  const url = `https://www.google.com.tw/search?q=${encodeURIComponent(question)}&hl=zh-TW&gl=tw&brd_ai_overview=2&brd_json=html`;
   try {
     const res = await paidFetch('https://api.brightdata.com/request', {
       method: 'POST',
@@ -135,8 +219,8 @@ async function brightData(question: string, key: string, zone: string): Promise<
     if (!res.ok) return undefined;
     const text = await res.text();
     if (!text.trim()) return undefined; // 偶爾回 200 但內容空白（11-17 實測 4 次有 1 次）
-    const j = JSON.parse(text) as { ai_overview?: BdAio; organic?: unknown };
-    if (j.ai_overview?.texts?.length) return j.ai_overview;
+    const j = JSON.parse(text) as { ai_overview?: BdAio; organic?: unknown; html?: string };
+    if (j.ai_overview?.texts?.length || (j.html && aioHtmlToText(j.html))) return { ...j.ai_overview, html: j.html };
     return j.organic ? null : undefined; // 有搜尋結果但沒摘要＝真的沒有；連搜尋結果都沒有＝這次壞掉
   } catch {
     return undefined;
@@ -144,7 +228,7 @@ async function brightData(question: string, key: string, zone: string): Promise<
 }
 
 export function bdToAnswer(aio: BdAio, question: string, origin: string): VisibilityAnswer | null {
-  const answer = bdToText(aio.texts ?? []);
+  const answer = (aio.html && aioHtmlToText(aio.html)) || bdToText(aio.texts ?? []);
   if (!answer) return null;
   const domain = hostnameOf(origin);
   const seen = new Set<string>();
