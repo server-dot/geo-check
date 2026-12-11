@@ -114,6 +114,7 @@ export interface RecommendVisibility {
 
 export interface RecommendInput {
   brandName: string;
+  displayName?: string; // AI 讀官網判斷的品牌名（「Simply 新普利」），報告上一律用這個稱呼客戶；12-11 以前的報告沒有
   // 12-10：拿去問 AI 的寫法（「Simply 新普利」，不是只寫「Simply」）和其他也算你的叫法（「新普利」），見 identifyBrand。舊紀錄沒有
   askName?: string;
   aliases?: string[];
@@ -269,7 +270,7 @@ export async function resolveBrandName(
 ${vis.preview.slice(0, 800) || '（無）'}
 
 規則：
-- 回一般台灣人怎麼稱呼這個品牌。有中文名也有英文名就寫「中文 英文」（例如「康寶 Knorr」），只有一種就寫一種。
+- 回一般台灣人怎麼稱呼這個品牌。有中文名也有英文名就寫「中文 英文」（例如「晨禾 Morni」），只有一種就寫一種。
 - 不要加「官網」「官方網站」「台灣」這類字，不要寫標語。
 
 只回傳 JSON：{"brand":"…"}`;
@@ -291,7 +292,7 @@ export async function identifyBrand(
   origin: string,
   brandName: string,
   apiKey: string | undefined,
-): Promise<{ askName?: string; aliases?: string[] }> {
+): Promise<{ displayName?: string; askName?: string; aliases?: string[] }> {
   if (!apiKey || !brandName) return {};
   const site = [vis.title, vis.orgName, vis.description, vis.h1.join('／'), vis.preview.slice(0, 1200)].filter(Boolean).join('\n');
   const prompt = `下面是一個台灣品牌的官網資訊。我要拿品牌名去問 AI 和 Google「○○ 是什麼」，名字不能被認成別的東西。
@@ -301,20 +302,25 @@ export async function identifyBrand(
 【官網文字】
 ${site}
 
-請回傳兩項：
+請回傳三項：
+0. name：這個品牌叫什麼名字，會直接當成報告標題給品牌自己的人看。
+- 讀官網文字判斷，不要照抄【程式猜的品牌名】，那是從網頁標題切出來的，常黏著別的字。
+- 只要品牌名本身。它賣的東西（品類詞）、商品名、系列名、型號、標語、「官網」都不是品牌名（「晨禾Morni燕麥官方網站」→「晨禾 Morni」）。
+- 但品類詞本來就是店名或公司名的一部分、拿掉就不是這家的，要留著（「鼎泰豐小籠包」→「鼎泰豐」；「阿明髮廊」→「阿明髮廊」）。
+- 官網上同時有中文名和英文名就一起寫，中間空一格。
 1. ask：拿去問的寫法。
 - 用一般台灣人叫這個品牌的名字，不加「官網」「官方網站」、不加標語。
-- 名字單獨看就知道是這個品牌（例如「康寶」「Relove」）：只寫名字。
-- 名字是常見英文單字、一兩個字母、或跟別的東西同名：官網上有另一個語言的品牌名就一起寫（例如「康寶 Knorr」）；沒有的話，在名字後面空一格加上它最主要賣的東西（例如「ABC 鞋店」）。
+- 名字單獨看就知道是這個品牌（例如「晨禾」「Morni」）：只寫名字。
+- 名字是常見英文單字、一兩個字母、或跟別的東西同名：官網上有另一個語言的品牌名就一起寫（例如「晨禾 Morni」）；沒有的話，在名字後面空一格加上它最主要賣的東西（例如「ABC 鞋店」）。
 2. aliases：AI 回答裡可能單獨出現、看到就能確定是這個品牌的其他叫法（中文名、英文全名、簡稱）。
-- 先去掉名字後面的品類詞，再把中文名和英文名拆開各列一個（「康寶Knorr濃湯」→「康寶」「Knorr」），因為 AI 常只寫其中一個。
-- 每一個都要檢查：一篇沒提到這個品牌的文章，會不會也出現這個詞？會就不要放（品類詞、成分、商品種類一定會，例如「濃湯」「保養品」；常見英文單字也會）。
+- 先去掉名字後面的品類詞，再把中文名和英文名拆開各列一個（「晨禾Morni燕麥」→「晨禾」「Morni」），因為 AI 常只寫其中一個。
+- 每一個都要檢查：一篇沒提到這個品牌的文章，會不會也出現這個詞？會就不要放（品類詞、成分、商品種類一定會，例如「燕麥」「保養品」；常見英文單字也會）。
 - 不要放商品名、公司名、網址。沒有就給空陣列。
-- 兩項用到的品牌名都要是官網文字裡真的有出現的。
+- 三項用到的品牌名都要是官網文字裡真的有出現的。
 
-只回傳 JSON：{"ask":"…","aliases":["…"]}`;
+只回傳 JSON：{"name":"…","ask":"…","aliases":["…"]}`;
   try {
-    const p = parseJson<{ ask?: unknown; aliases?: unknown }>(await askJson(prompt, apiKey, 150, 'openai/gpt-4.1')); // mini 會把「乳清」這種品類詞當成別名（12-10 實測）
+    const p = parseJson<{ name?: unknown; ask?: unknown; aliases?: unknown }>(await askJson(prompt, apiKey, 200, 'openai/gpt-4.1')); // mini 會把「乳清」這種品類詞當成別名（12-10 實測）
     return checkedIdentity(p, brandName, `${site}\n${brandName}`);
   } catch {
     return {};
@@ -322,8 +328,11 @@ ${site}
 }
 
 // AI 回的名字要對得上官網：ask 至少有一段出現在官網文字裡，aliases 每個都要整段出現；英文太短（HH、m2）的叫法會誤中別的字，不收
-export function checkedIdentity(p: { ask?: unknown; aliases?: unknown } | null, brandName: string, site: string): { askName?: string; aliases?: string[] } {
+export function checkedIdentity(p: { name?: unknown; ask?: unknown; aliases?: unknown } | null, brandName: string, site: string): { displayName?: string; askName?: string; aliases?: string[] } {
   const text = compact(site);
+  // 品牌名由 AI 判斷，程式只核對每一段官網真的有寫，不改它的答案
+  const name = typeof p?.name === 'string' ? p.name.trim() : '';
+  const nameOk = [...name].length >= 1 && [...name].length <= 30 && name.split(/\s+/).every((w) => text.includes(compact(w)));
   const ask = typeof p?.ask === 'string' ? cleanBrandName(p.ask.trim()) : '';
   const first = compact(selfShortName(brandName));
   const askOk = ask.length >= 2 && [...ask].length <= 24 && ask.split(/\s+/).some((w) => compact(w).length >= 2 && (compact(w) === first || text.includes(compact(w))));
@@ -331,7 +340,7 @@ export function checkedIdentity(p: { ask?: unknown; aliases?: unknown } | null, 
     .filter((a): a is string => typeof a === 'string')
     .map((a) => a.trim())
     .filter((a) => [...a].length <= 24 && text.includes(compact(a)) && (/[^\x00-\x7f]/.test(a) ? compact(a).length >= 2 : compact(a).length >= 4));
-  return { ...(askOk ? { askName: ask } : {}), ...(aliases.length ? { aliases: [...new Set(aliases)].slice(0, 6) } : {}) };
+  return { ...(nameOk ? { displayName: name } : {}), ...(askOk ? { askName: ask } : {}), ...(aliases.length ? { aliases: [...new Set(aliases)].slice(0, 6) } : {}) };
 }
 
 // 短關鍵字：一般人在 Google、ChatGPT 打的「品項＋推薦」。要抓網站實際在賣的具體品項（凝露、慕斯、植牙），

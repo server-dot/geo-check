@@ -37,6 +37,7 @@ interface MeResponse {
   loginAvailable: boolean;
 }
 
+import { selfDisplayName } from "@/lib/geo-self-name";
 import { CompetitorCompare } from "@/components/report/CompetitorCompare";
 import { LinePlan } from "@/components/report/LinePlan";
 import { QaSheet } from "@/components/report/QaSheet";
@@ -1817,8 +1818,10 @@ export default function HomeClient({
 
   // 使用者改題目重問過，就用重問的結果蓋掉健檢時自動問的那份
   const recommend = recommendOverride ?? status?.recommendVisibility ?? null;
-  const brandTable = recommend ? buildBrandTable(recommend) : null;
   const candidates = status?.recommendCandidates ?? null;
+  const siteBrand = candidates?.input?.brandName?.trim() || recommend?.brandName || "";
+  const reportBrand = candidates?.input?.displayName || (siteBrand ? selfDisplayName(siteBrand, candidates?.input?.askName, recommend?.names) : "");
+  const brandTable = recommend ? buildBrandTable(recommend, reportBrand) : null;
   // 評價、品牌輪廓健檢時就有（brandInsights）；問過推薦題後用 recommend 裡重算過的那份
   const sentiment = recommend?.sentiment ?? status?.brandInsights?.sentiment ?? null;
   const profile = recommend?.profile ?? status?.brandInsights?.profile ?? null;
@@ -1829,13 +1832,6 @@ export default function HomeClient({
       return "";
     }
   })();
-  // 還沒問推薦題時沒有名單，用健檢猜到的站名縮短（「Relove私密及全身保養 官方網站」→「Relove」，同 lib/geo-sentiment selfShortName）
-  const guessedBrand = (() => {
-    const name = candidates?.input?.brandName?.trim() ?? "";
-    const short = name.match(/^[A-Za-z0-9][A-Za-z0-9&.'\-]*(?:\s+[A-Za-z0-9][A-Za-z0-9&.'\-]*)*/)?.[0]?.trim() || name.split(/[\s|｜\-–—:：]/)[0]?.trim() || name;
-    return short.length >= 2 ? short : name;
-  })();
-  const reportBrand = brandTable?.rows.find((r) => r.isSelf)?.name ?? guessedBrand;
   const citedPagesAll = recommend && brandTable ? buildCitedPages(recommend, brandTable) : [];
   function goPage(id: string) {
     setReportPage(id);
@@ -2193,7 +2189,6 @@ export default function HomeClient({
                   sentiment={sentiment}
                   profile={profile}
                   citedPages={citedPagesAll}
-                  names={recommend.names}
                   rivalMap={recommend.rivalMap?.v === 3 && recommend.rivalMap.points.length >= 3 ? recommend.rivalMap : null}
                   onGo={goPage}
                 />
@@ -2242,7 +2237,7 @@ export default function HomeClient({
               <div className="mt-12">
                 <DashSection id="competitors" title="競爭對手分析" desc="AI 推過的業者各站在哪個位置，誰跟你搶同一群客人">
                   <div className="space-y-4">
-                    <CompetitorCompare names={recommend.names} questions={recommend.questions} rivalMap={recommend.rivalMap} jobId={reportJobId} onRenew={(m) => setRecommendOverride({ ...recommend, rivalMap: m as typeof recommend.rivalMap })} />
+                    <CompetitorCompare selfName={reportBrand} questions={recommend.questions} rivalMap={recommend.rivalMap} jobId={reportJobId} onRenew={(m) => setRecommendOverride({ ...recommend, rivalMap: m as typeof recommend.rivalMap })} />
                     <div className="mt-5">
                       {recommend.aiCompare ? (
                         <AiCompareView data={recommend.aiCompare} map={recommend.rivalMap} />

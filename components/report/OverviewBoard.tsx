@@ -120,7 +120,6 @@ export function OverviewBoard({
   sentiment,
   profile,
   citedPages,
-  names,
   rivalMap,
   onGo,
 }: {
@@ -129,7 +128,6 @@ export function OverviewBoard({
   sentiment?: SentimentLike | null;
   profile?: BrandProfile | null;
   citedPages: { type: SourceType; count: number; brand: string; host: string }[];
-  names: { name: string; isSelf: boolean; answers?: number[] }[];
   rivalMap?: RivalMapLike | null;
   onGo: (page: string) => void;
 }) {
@@ -206,7 +204,7 @@ export function OverviewBoard({
         <div className="grid grid-cols-12 gap-5">
           {rivalMap && (
             <Card title="競爭對手分析" sub="AI 推過的業者各站在哪個位置" right={<GoLink onClick={() => onGo("competitors")} />} className="col-span-6">
-              <RivalMapMini names={names} rivalMap={rivalMap} onOpen={() => onGo("competitors")} />
+              <RivalMapMini selfName={self.name} rivalMap={rivalMap} onOpen={() => onGo("competitors")} />
             </Card>
           )}
           <Card title="品牌輪廓" sub={`AI 平台介紹 ${self.name} 時用到的描述與提到的平台數`} right={<GoLink onClick={() => onGo("brand-check")} />} className={rivalMap ? "col-span-6" : "col-span-12"}>

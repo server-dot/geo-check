@@ -13,6 +13,7 @@
 // 共用——差別只在問的問題內容跟怎麼解讀結果，所以下面把「問一個引擎、拿引用
 // 結果」這件事抽成可以共用的 runVisibilityQueries()。
 
+import { cleanBrandName, selfShortName } from './geo-self-name';
 import { SITE_URL } from "@/lib/site";
 import { fetchGoogleAio } from "@/lib/geo-google-aio";
 import { profileGoogleQuery, profileQuery } from "@/lib/geo-brand-profile";
@@ -182,6 +183,8 @@ export async function runVisibilityQueries(
   return results.filter((r): r is VisibilityAnswer => r !== null);
 }
 
+export { cleanBrandName, selfShortName }; // 搬到 geo-self-name（前端也要用，那支不能碰到 node:fs）
+
 // 從一段文字猜一個能拿去問 AI 的品牌名稱：中文站標題／機構名常見「品牌｜賣點｜賣點」這種疊法，
 // 取第一段最接近真實品牌名稱；沒有分隔符就整段用（截斷避免整句拿去問）。
 function firstSegment(text: string): string {
@@ -197,27 +200,6 @@ export function guessBrandName(title: string, orgName?: string): string {
   if (org && !isGenericName(org)) return org;
   const t = cleanBrandName(firstSegment(title));
   return isGenericName(t) ? '' : t;
-}
-
-// 12-02 妮娜巧克力：JSON-LD 機構名是「Cona&#x27;s妮娜巧克力官方線上購物」，撇號沒還原、後面黏著「官方線上購物」，
-// AI 寫「妮娜巧克力」比不到，明明有推卻判成沒推。還原 HTML 字元、拿掉結尾的「官方線上購物／官網」這類字。
-export function cleanBrandName(name: string): string {
-  const decoded = name
-    .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
-    .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d)))
-    .replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&');
-  const cut = decoded.replace(/\s*(官方)?(線上|网上|網路)?(購物網?|商城|網站|网站|官網|官网|旗艦店|門市|購物中心)\s*$/, '').trim();
-  return cut.length >= 2 ? cut : decoded.trim();
-}
-
-// 品牌的短名（「Relove私密及全身保養 官方網站」→「Relove」）：英文開頭取整段英文，不然取第一段
-export function selfShortName(brandName: string): string {
-  // 舊報告存的品牌名可能還是「Cona&#x27;s…」，先還原，不然會切成「Cona&」
-  const name = brandName.trim().replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16))).replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d))).replace(/&amp;/g, '&');
-  const latin = name.match(/^[A-Za-z0-9][A-Za-z0-9&.'\-]*(?:\s+[A-Za-z0-9][A-Za-z0-9&.'\-]*)*/)?.[0]?.trim();
-  const head = name.split(/[\s|｜\-–—:：]/)[0]?.trim();
-  const short = latin || head || name;
-  return short.length >= 2 ? short : name;
 }
 
 // 「主頁」「首頁」「官方網站」不是品牌名。11-11 康寶 knorr.com/tw 的 <title> 跟機構名都只寫「主頁」，

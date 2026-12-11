@@ -375,8 +375,10 @@ async function runGeo(jobId: string, origin: string, engine: EngineResult, start
   const vis = engine.visibility;
   const apiKey = process.env.OPENROUTER_API_KEY;
   // 標題／機構名是「主頁」這種通用字時，請 AI 從首頁判斷真正的品牌名（康寶 knorr.com/tw）
-  const brandName = vis ? await resolveBrandName(vis, origin, apiKey) : '';
-  const identity = vis ? await identifyBrand(vis, origin, brandName, apiKey) : {};
+  const guessed = vis ? await resolveBrandName(vis, origin, apiKey) : '';
+  const identity = vis ? await identifyBrand(vis, origin, guessed, apiKey) : {};
+  // 品牌名以 AI 讀官網判斷的為準，從標題切出來的（「MIRAE 未來美－官方網站&」）只在 AI 沒回應時用
+  const brandName = identity.displayName || guessed;
   const recommendInput: RecommendInput | null = vis
     ? {
         brandName,

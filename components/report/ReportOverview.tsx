@@ -96,7 +96,8 @@ export interface BrandTable {
   channels: { name: string; count: number }[];
 }
 
-export function buildBrandTable(rec: RecommendLike): BrandTable {
+// selfName：報告上怎麼稱呼客戶，由 selfDisplayName 決定（不要從 AI 回答的名單挑，會挑到商品名）
+export function buildBrandTable(rec: RecommendLike, selfName: string): BrandTable {
   const flat = rec.questions.flatMap((q, qi) =>
     q.results.map((r) => ({ qi, engine: shortEngine(r.engine), namedSelf: !!r.namedSelf })),
   );
@@ -108,11 +109,6 @@ export function buildBrandTable(rec: RecommendLike): BrandTable {
   // 自己這一列用「回答正文有沒有點名你」（namedSelf）算，跟上面的大數字同一個來源。
   // 抽名字那一步的 isSelf 只認得名字長得像品牌的，會少算（站名跟賣的品牌不同時）。
   const selfHits = flat.map((f, i) => (f.namedSelf ? i : -1)).filter((i) => i >= 0);
-  const selfName =
-    [...rec.names].filter((n) => n.isSelf && n.kind !== "channel").sort((a, b) => (b.answers?.length ?? b.count) - (a.answers?.length ?? a.count))[0]?.name ??
-    rec.brandName.match(/^[A-Za-z0-9][A-Za-z0-9\-]{2,}/)?.[0] ??
-    // 第一段太短就用全名：「Q kangber」切出來只剩「Q」（11-12 aiqkangber 問完 AI 標題變成 Q）
-    ((first) => ([...first].length >= 2 ? first : rec.brandName.trim()))(rec.brandName.split(/[\s|｜]/)[0]);
   const self: BrandRow = {
     name: selfName,
     isSelf: true,

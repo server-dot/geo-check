@@ -15,7 +15,7 @@ export interface QuestionCandidates {
   forumFailed?: boolean;
   ai: string[];
   keywords?: string[]; // 短關鍵字「品項＋推薦」；11-11 前的紀錄沒有
-  input?: { brandName: string };
+  input?: { brandName: string; displayName?: string; askName?: string };
 }
 
 export const MAX_PICK = 3;

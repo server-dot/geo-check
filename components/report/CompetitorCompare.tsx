@@ -10,11 +10,6 @@ import { useId, useState } from "react";
 interface ResultLike {
   answer?: string;
 }
-interface NameLike {
-  name: string;
-  isSelf: boolean;
-  answers?: number[];
-}
 interface AxisLike {
   low: string;
   high: string;
@@ -191,8 +186,7 @@ function Plot({ map, selfName, pick, onPick }: { map: FittedMap; selfName: strin
 }
 
 // 總覽用的縮圖：同一張定位圖，不帶右邊的逐軸對比；點哪一家都是去完整頁
-export function RivalMapMini({ names, rivalMap, onOpen }: { names: NameLike[]; rivalMap: RivalMapLike; onOpen: () => void }) {
-  const selfName = shortName(names.find((n) => n.isSelf)?.name ?? "你");
+export function RivalMapMini({ selfName, rivalMap, onOpen }: { selfName: string; rivalMap: RivalMapLike; onOpen: () => void }) {
   return <Plot map={spreadOut(rivalMap)} selfName={selfName} pick="" onPick={onOpen} />;
 }
 
@@ -266,18 +260,17 @@ function Track({ a, me, it }: { a: AxisLike; me: DimLike | null; it: DimLike | n
 }
 
 export function CompetitorCompare({
-  names,
+  selfName,
   rivalMap,
   jobId,
   onRenew,
 }: {
-  names: NameLike[];
+  selfName: string;
   questions?: { question: string; results: ResultLike[] }[];
   rivalMap?: RivalMapLike | null;
   jobId: string | null;
   onRenew: (m: RivalMapLike) => void;
 }) {
-  const selfName = shortName(names.find((n) => n.isSelf)?.name ?? "你");
   const fresh = rivalMap?.v === 4;
   const map = rivalMap && fresh ? spreadOut(rivalMap) : null;
   // 跟你同一區的（兩個軸都同一邊）就是正面對手，先給人看最近的那家
