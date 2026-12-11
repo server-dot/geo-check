@@ -2,6 +2,7 @@ import { parse } from 'node-html-parser';
 import { paidFetch } from './paid-fetch';
 import { hostnameOf, isSameSite } from './geo-brand-visibility';
 import { askJson, parseJson } from './geo-recommend-visibility';
+import { isHomeUrl } from './seo-new-page';
 
 // ── SEO 健檢：關鍵字排名＋為什麼排不上去 ─────────────────────
 // 11-18 小積木：「目前 SEO 還是很陽春」——站內 23 項規則只告訴你有沒有做對，不告訴你在 Google 贏不贏得了。
@@ -42,8 +43,14 @@ export interface KeywordRank {
   verdict: string; // 一句話：為什麼排不上去／為什麼排得上
   todos: KeywordTodo[];
   titleSuggestion: string;
+  direction?: Direction; // 12-11 起才有；舊報告沒有
+  altKeywords?: string[]; // direction=switch：改查哪些字
   checkedAt: string;
 }
+
+// 12-11 小積木：「他抓到的網址本來就是社群，可能不一定我們錯」「（寫死門檻）會不會太侷限」
+// 建議不再只有「改這頁」：AI 看完整個第一頁，選一個最值得做的方向
+export type Direction = 'write' | 'fix' | 'community' | 'switch';
 
 const GAP_MODEL = 'openai/gpt-4.1';
 
@@ -189,6 +196,66 @@ H1：${home.h1}
 const brief = (p: PageOutline) =>
   `標題：${p.title}\n說明：${p.description || '（沒有）'}\nH1：${p.h1 || '（沒有）'}\n段落標題：${p.headings.length ? p.headings.join('／') : '（沒有）'}\n內文約 ${p.words} 字`;
 
+interface DirectionInput {
+  keyword: string;
+  brandName: string;
+  top: SerpItem[];
+  selfPage: PageOutline;
+  read: { p: PageOutline; rank: number }[];
+  selfRank: number | null;
+}
+type Advice = Pick<KeywordRank, 'verdict' | 'todos' | 'titleSuggestion' | 'direction' | 'altKeywords'>;
+
+async function adviseDirection(d: DirectionInput, apiKey: string): Promise<Advice> {
+  const home = isHomeUrl(d.selfPage.url);
+  const prompt = `「${d.brandName}」想知道關鍵字「${d.keyword}」在台灣 Google 該怎麼做。${d.selfRank ? `現在排第 ${d.selfRank} 名。` : '現在不在第一頁。'}
+
+【Google 第一頁】
+${d.top.map((t) => `${t.rank}. ${t.domain}${t.isPlatform ? '（討論區／平台）' : ''}｜${t.title}${t.isSelf ? '（就是你）' : ''}`).join('\n')}
+
+【讀到內容的同業頁】${d.read.length ? '' : '（都沒讀到，只有上面的標題）'}
+${d.read.map((x) => `第 ${x.rank} 名\n${brief(x.p)}`).join('\n\n')}
+
+【${d.brandName} 最接近的頁】${d.selfPage.url}${home ? '（這是首頁，代表網站沒有專門講這個的頁）' : ''}
+${brief(d.selfPage)}
+
+先從第一頁的標題判斷：搜這個字的人想要什麼？會不會是這家的客人？第一頁排得上的是哪種網頁？再選一個最值得做的方向：
+- write：另外寫一篇新文章。一般網站排得上、搜的人也可能是客人，而網站沒有對應的頁。
+- fix：改現有那一頁。那一頁本來就在講這個主題。${home && !d.selfRank ? '（最接近的是首頁，不能選這個）' : ''}
+- community：去討論區分享經驗。第一頁主要是討論文，搜的人想看真人經驗，而且可能是客人。
+- switch：換一個字。搜這個字的人多半不是這家的客人（例如想自學、想找工作），或這個字的第一頁排不進去也沒有用。
+
+只回傳 JSON：
+{"searcher":"搜的人是誰、想要什麼（30 字內）","direction":"write|fix|community|switch","verdict":"一句話講為什麼選這個方向，40 字內。沒上榜不一定是網站的錯，第一頁本來就是討論區在排的，就直說","titleSuggestion":"write／fix：文章或網頁的標題，28 字內，有關鍵字，不放品牌名；community：分享文的題目；switch：空字串","altKeywords":["switch 才填：2～3 個這家的客人真的會搜、正在找廠商或要買的字，每個 12 字內，不放品牌名"],"todos":[{"what":"具體要寫哪一段、寫什麼","ranks":[1,2]}]}
+
+todos 最多 4 點，switch 給空陣列。
+ranks：這一點是看到第幾名的標題或段落才寫的。只有上面真的看得到的才能填，沒有就給空陣列；不要寫「前幾名都有」這種沒看到的話。
+community 的 todos 寫分享什麼真實經驗，要表明自己是業者，不能假裝網友。
+要寫的內容必須是這家本來就做得到的。看的人是不懂網路行銷的老闆：不用 SEO 術語，用台灣人平常講話的方式寫，句子短。`;
+  const none: Advice = { verdict: '', todos: [], titleSuggestion: '' };
+  try {
+    const p = parseJson<{ direction?: string; verdict?: string; titleSuggestion?: string; altKeywords?: unknown[]; todos?: { what?: string; ranks?: unknown[] }[] }>(await askJson(prompt, apiKey, 900, GAP_MODEL));
+    const direction = (['write', 'fix', 'community', 'switch'] as const).find((x) => x === p?.direction);
+    if (!p || !direction) return none;
+    return {
+      direction,
+      verdict: (p.verdict ?? '').trim(),
+      titleSuggestion: direction === 'switch' ? '' : (p.titleSuggestion ?? '').trim(),
+      altKeywords: direction === 'switch' ? (p.altKeywords ?? []).filter((k): k is string => typeof k === 'string' && !!k.trim()).map((k) => k.trim()).slice(0, 3) : undefined,
+      // 依據由程式寫：只留第一頁真的有的名次，不讓 AI 自己寫「前幾名都有」
+      todos: (p.todos ?? [])
+        .filter((t) => t?.what?.trim())
+        .slice(0, 4)
+        .map((t) => {
+          const ranks = [...new Set((t.ranks ?? []).filter((n): n is number => typeof n === 'number' && d.top.some((x) => x.rank === n && !x.isSelf)))].sort((a, b) => a - b);
+          return { what: t.what!.trim(), basis: ranks.length ? `參考第 ${ranks.join('、')} 名` : '' };
+        }),
+    };
+  } catch {
+    return none; // 沒有建議，排名照樣給
+  }
+}
+
 export async function checkKeyword(keyword: string, origin: string, brandName: string, apiKey: string, opts: { page?: string; rule?: string } = {}): Promise<KeywordRank | null> {
   const self = hostnameOf(origin);
   const organic = await googleOrganic(keyword);
@@ -207,18 +274,23 @@ export async function checkKeyword(keyword: string, origin: string, brandName: s
   // opts.page：呼叫的人已經知道由哪頁負責，就不用再猜
   // 排上的是首頁：首頁本來就不會寫「黑巧克力怎麼挑」，拿首頁跟前幾名比會叫人在首頁塞教學（12-02 妮娜巧克力）。
   // 呼叫的人有指定負責頁就比那頁——排上首頁不代表該改首頁
-  const isHome = (u: string) => { try { return new URL(u).pathname.replace(/\/+$/, '') === ''; } catch { return false; } };
-  let selfUrl = (mine && opts.page && isHome(mine.url) ? opts.page : mine?.url) ?? opts.page;
+  let selfUrl = (mine && opts.page && isHomeUrl(mine.url) ? opts.page : mine?.url) ?? opts.page;
   if (!selfUrl) {
     const site = await googleOrganic(`site:${self} ${keyword}`);
     selfUrl = site?.find((o) => o.resolved && isSameSite(o.domain, self))?.url ?? origin;
   }
   // 比較對象：排在前面的同業網站（不含你、不含平台）
-  const rivalItems = top.filter((t) => !t.isSelf && !t.isPlatform && t.resolved !== false).slice(0, 3);
+  const free = !opts.page && !opts.rule; // SEO 報告；作戰清單有自己指定的頁和規則，照舊
+  const rivalItems = top.filter((t) => !t.isSelf && !t.isPlatform && t.resolved !== false).slice(0, free ? 6 : 3); // 有些網站讀不到，多讀幾個備著
   const [selfPage, ...rivalPages] = await Promise.all([outline(selfUrl), ...rivalItems.map((r) => outline(r.url))]);
   // 抓不到內容的跳過；名次跟著頁面走（不然少一頁之後「第幾名」會對錯）
-  const pairs = rivalPages.map((p, i) => ({ p, rank: rivalItems[i].rank })).filter((x): x is { p: PageOutline; rank: number } => !!x.p);
+  const pairs = rivalPages.map((p, i) => ({ p, rank: rivalItems[i].rank })).filter((x): x is { p: PageOutline; rank: number } => !!x.p).slice(0, 3);
   const rivals = pairs.map((x) => x.p);
+
+  if (free && selfPage) {
+    const a = await adviseDirection({ keyword, brandName, top, selfPage, read: pairs, selfRank: mine?.rank ?? null }, apiKey);
+    return { keyword, selfRank: mine?.rank ?? null, top, selfPage, rivals, ...a, checkedAt: new Date().toISOString() };
+  }
 
   let verdict = '';
   let todos: KeywordTodo[] = [];

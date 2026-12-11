@@ -164,6 +164,33 @@ function PageLink({ url, title }: { url: string; title: string }) {
 // 11-17 小積木：「最接近的頁：「私密潔淨系列」，介紹私密潔淨系列產品 誰看得懂」「整體排版文字都要調整」
 // 每題三段：一句話講為什麼沒推你（直接講缺什麼）→ AI 推對手的原話當證據 → 可以怎麼做（條列）
 // table 留在參數型別：呼叫端照傳，之後要再加回參考網站不用改呼叫端
+// 12-11 小積木：「盡量圖像化、emoji、字少是大原則，或是細節收合」
+// 第一眼：題目 → 各家 ✓✗ → 短原因 → AI 推了誰 → 要改哪頁、寫哪幾類；完整說明、AI 原話、每點怎麼寫收進「看細節」
+const ENGINE_HOST: [string, string][] = [
+  ["Perplexity", "perplexity.ai"],
+  ["ChatGPT", "chatgpt.com"],
+  ["Google", "google.com"],
+];
+function EngineChip({ name, state }: { name: string; state: "yes" | "no" | "none" }) {
+  const host = ENGINE_HOST.find(([k]) => name.startsWith(k))?.[1];
+  return (
+    <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[14px] font-semibold ${state === "yes" ? "border-ok text-ok" : state === "no" ? "border-fail text-fail" : "border-line text-ink2"}`}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      {host && <img src={`https://www.google.com/s2/favicons?domain=${host}&sz=64`} alt="" width={16} height={16} />}
+      {name.replace(" AI 摘要", "")} {state === "yes" ? "✓ 有推你" : state === "no" ? "✗ 沒推你" : "沒出 AI 摘要"}
+    </span>
+  );
+}
+
+function Line({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <p className="flex gap-3 text-[16px] leading-7 text-ink">
+      <span className="w-[4.5em] shrink-0 text-[14px] leading-7 text-ink2">{label}</span>
+      <span className="min-w-0">{children}</span>
+    </p>
+  );
+}
+
 export function DiagnosisCards({ d, rec }: { d: Diagnosis; rec: RecommendLike; table: BrandTable }) {
   const items = d.rows
     .map((r, qi) => ({ r, qi }))
@@ -182,7 +209,8 @@ export function DiagnosisCards({ d, rec }: { d: Diagnosis; rec: RecommendLike; t
 
       // 有幾家推了你：卡片只列「不是每家都推你」的題目，有家推過就先講（11-17 aiqkangber 第 1 題 Google 推了你，卡片卻只寫沒讀到）
       const namedBy = [...new Set(results.filter((x) => x.namedSelf).map((x) => shortEngine(x.engine)))];
-      const namedNote = namedBy.length ? `${namedBy.join("、")} 有推你` : "";
+      const engines: { name: string; state: "yes" | "no" | "none" }[] = [...new Set(results.map((x) => shortEngine(x.engine)))].map((name) => ({ name, state: namedBy.includes(name) ? "yes" : "no" }));
+      if (rec.questions[qi].google === "absent" && !engines.some((e) => e.name.startsWith("Google"))) engines.push({ name: "Google", state: "none" });
       // 為什麼沒推你：一句話
       let why: ReactNode;
       if (r.reason.kind === "chose-others" && hasPage) {
@@ -229,44 +257,96 @@ export function DiagnosisCards({ d, rec }: { d: Diagnosis; rec: RecommendLike; t
       } else if (r.reason.advice) {
         todos = [r.reason.advice];
       }
-      return { r, why, namedNote, todoLead, todos, rival, quote };
+      // 第一眼的短版：原因一句、要做什麼一句
+      const choseOthers = r.reason.kind === "chose-others" && hasPage;
+      const page = hasPage ? <PageLink url={m!.pageUrl} title={m!.pageTitle} /> : null;
+      const shortWhy: ReactNode = choseOthers ? (
+        pageSeen ? <>讀了 {page}，沒點你的名</> : <>沒讀到你的 {page}</>
+      ) : r.reason.kind === "partial-page" && hasPage ? (
+        <>{page} 沒直接回答這題</>
+      ) : r.reason.kind === "no-page" ? (
+        "你網站沒有講這件事的頁"
+      ) : (
+        r.reason.detail
+      );
+      const shortTodo: ReactNode = choseOthers ? <>改 {page} 這頁</> : r.reason.advice ? r.reason.advice.replace(/^可以(先)?/, "").replace(/[。.]\s*$/, "") : null;
+      return { r, why, engines, shortWhy, shortTodo, labels: points.map((x) => x.label), todoLead, todos, rival, quote, rivals: top };
     });
   const allNamed = d.rows.length - items.length;
 
   return (
     <div className="space-y-4">
-      {items.map(({ r, why, namedNote, todoLead, todos, rival, quote }, i) => (
+      {items.map(({ r, why, engines, shortWhy, shortTodo, labels, todoLead, todos, rival, quote, rivals }) => (
         <section key={r.question} className="rounded-xl border border-line bg-card p-5">
-          <p className="text-[13px] text-ink3">題目 {i + 1}</p>
-          <h3 className="mt-0.5 text-[17px] font-bold leading-snug text-ink">{r.question}</h3>
+          <h3 className="text-[18px] font-bold leading-snug text-ink">{r.question}</h3>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {engines.map((e) => (
+              <EngineChip key={e.name} {...e} />
+            ))}
+          </div>
 
-          {namedNote && <p className="mt-3 text-[15px] font-semibold text-ok">✓ {namedNote}</p>}
-          <p className="mt-4 text-[13px] font-semibold text-ink3">{namedNote ? "其他家為什麼沒推你" : "為什麼沒推你"}</p>
-          <p className="mt-1 text-[16px] leading-relaxed text-ink">{why}</p>
+          <div className="mt-4 space-y-1.5">
+            <Line label="原因">
+              {shortWhy}
+            </Line>
+            {rivals.length > 0 && (
+              <Line label="AI 推了">
+                <strong>{rivals.join("、")}</strong>
+              </Line>
+            )}
+          </div>
 
-          {rival && !quote && <p className="mt-3 text-[14px] text-ink3">AI 推 {rival} 時只列了名字，沒寫為什麼推它。</p>}
-          {rival && quote && (
-            <blockquote className="mt-3 border-l-4 border-lime pl-3 text-[14px] leading-relaxed text-ink2">
-              <span className="text-ink3">AI 推 {rival} 時這樣寫：</span>「{quote.text}」
-              <span className="ml-1 text-[13px] text-ink3">— {quote.engine}</span>
-            </blockquote>
-          )}
-
-          {todos.length > 0 && (
-            <div className="mt-4 rounded-lg bg-[var(--limeTint)] px-4 py-3">
-              <p className="text-[13px] font-semibold text-ink3">可以怎麼做</p>
-              {todoLead && <p className="mt-1 text-[15px] font-medium text-ink">{todoLead}</p>}
-              {todos.length === 1 && !todoLead ? (
-                <p className="mt-1 text-[15px] font-medium text-ink">{todos[0]}</p>
-              ) : (
-                <ul className="mt-1 list-disc space-y-0.5 pl-5 text-[15px] text-ink">
-                  {todos.map((t) => (
-                    <li key={t}>{t}</li>
-                  ))}
-                </ul>
-              )}
+          {shortTodo && (
+            <div className="mt-4 rounded-lg border border-lime/60 bg-lime/[.08] px-4 py-3">
+              <div className="min-w-0">
+                <p className="text-[14px] font-semibold text-[var(--goldInk)]">建議</p>
+                <p className="text-[16px] font-bold leading-8 text-ink">{shortTodo}</p>
+                {labels.length > 0 && (
+                  <div className="mt-1 flex flex-wrap gap-2">
+                    {labels.map((l) => (
+                      <span key={l} className="rounded-full border border-line bg-card px-3 py-0.5 text-[14px] text-ink">
+                        ＋{l}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           )}
+
+          <details className="mt-3">
+            <summary className="cursor-pointer text-[15px] font-medium text-ink2">看細節</summary>
+            <div className="mt-3 space-y-5 text-[16px] leading-relaxed text-ink">
+              <div>
+                <p className="font-bold">為什麼沒推你</p>
+                <p className="mt-1">{why}</p>
+              </div>
+              {/* 沒抓到原話、但下面列得出 AI 講到哪幾類時，不要寫「沒寫理由」，兩句會打架 */}
+              {rival && (quote || labels.length === 0) && (
+                <div>
+                  <p className="font-bold">AI 推 {rival} 的理由</p>
+                  {quote ? (
+                    <blockquote className="mt-1 border-l-4 border-lime pl-3">
+                      「{quote.text}」<span className="ml-1 text-[14px] text-ink2">— {shortEngine(quote.engine)}</span>
+                    </blockquote>
+                  ) : (
+                    <p className="mt-1">只列了名字，沒寫理由。</p>
+                  )}
+                </div>
+              )}
+              {todos.length > 0 && (
+                <div>
+                  <p className="font-bold">可以怎麼寫</p>
+                  {todoLead && <p className="mt-1">{todoLead}</p>}
+                  <ul className="mt-1 list-disc space-y-1 pl-6">
+                    {todos.map((t) => (
+                      <li key={t}>{t}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          </details>
         </section>
       ))}
       {allNamed > 0 && <p className="text-[14px] text-ink3">另有 {allNamed} 題，問的每一家 AI 都推了你。</p>}

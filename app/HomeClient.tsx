@@ -2319,7 +2319,7 @@ export default function HomeClient({
 
             {diagnosis && recommend && brandTable && (
               <div className="mt-12">
-                <DashSection id="why" title="未被推薦原因" desc="初步判斷：每一題 AI 沒推你，可能是什麼原因">
+                <DashSection id="why" title="未被推薦原因" desc="初步判斷">
                   <DiagnosisCards d={diagnosis} rec={recommend} table={brandTable} />
                 </DashSection>
               </div>
@@ -2405,7 +2405,7 @@ export default function HomeClient({
               </DashSection>
             )}
             {reportKind === "seo" && (
-              <DashSection id="seo-keywords" title="關鍵字排名" desc="客人在 Google 搜這些字時，你在第一頁排第幾、前面是誰、你的網頁可以補什麼">
+              <DashSection id="seo-keywords" title="關鍵字排名" desc="客人搜這些字時，你在 Google 第幾名">
                 <SeoKeywords jobId={reportJobId} initial={status?.seoKeywords} onDone={(r) => setStatus((s) => (s ? { ...s, seoKeywords: r } : s))} />
               </DashSection>
             )}

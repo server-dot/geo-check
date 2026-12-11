@@ -6,7 +6,8 @@
 // 第一眼：關鍵字＋名次；前 10 名一行一家；建議用條列，依據小字放後面（11-21 報告太多字）。
 
 import { useEffect, useState } from "react";
-import type { KeywordCandidate, KeywordRank } from "@/lib/seo-keyword-rank";
+import type { Direction, KeywordCandidate, KeywordRank } from "@/lib/seo-keyword-rank";
+import { needsNewPage } from "@/lib/seo-new-page";
 
 const MAX = 3;
 
@@ -17,137 +18,127 @@ const MAX = 3;
 // 12-03 小積木：「好醜不直觀」。拿掉跟卡片重複的總表，最上面一句結論；
 // 每個關鍵字一張卡：左邊大字名次，右邊為什麼＋先補這段＋建議標題；下面一排 10 格就是 Google 第一頁（你在哪格一眼看到）
 function Headline({ rows }: { rows: KeywordRank[] }) {
-  const hit = rows.filter((r) => r.selfRank);
+  const hit = rows.filter((r) => r.selfRank).length;
   return (
-    <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 rounded-xl border border-line bg-card shadow-[0_1px_3px_rgba(48,60,84,.07)] px-5 py-4">
+    <div className="flex items-center gap-4 rounded-xl border border-line bg-card shadow-[0_1px_3px_rgba(48,60,84,.07)] px-5 py-4">
       <p className="text-[17px] font-bold text-ink">
-        查了 {rows.length} 個字，<span className={hit.length ? "text-[var(--goldInk)]" : "text-fail"}>{hit.length} 個</span>在 Google 第一頁
+        <span className={`mr-2 text-[28px] tabular-nums ${hit ? "text-[var(--goldInk)]" : "text-fail"}`}>
+          {hit} / {rows.length}
+        </span>
+        個字上了 Google 第一頁
       </p>
-      {hit.length > 0 && <p className="text-[15px] text-ink2">{hit.map((r) => `${r.keyword} 第 ${r.selfRank} 名`).join("、")}</p>}
     </div>
   );
 }
 
-// Google 第一頁 10 格：金色＝你、灰色＝討論區／平台、白色＝其他網站
+// 12-11 小積木：「盡量圖像化 emoji 字少是大原則，或是細節收合」
+// 第一眼：關鍵字＋名次、第一頁 10 格（logo＋網頁標題）、一句要做什麼；原因、段落收在「看細節」
+// 網址解不開的社群結果 domain 只有「Reddit」這種名字，補成 .com 才抓得到 logo
+const logoOf = (d: string) => `https://www.google.com/s2/favicons?domain=${encodeURIComponent(d.includes(".") ? d : `${d.toLowerCase()}.com`)}&sz=64`;
+
 function SerpStrip({ r }: { r: KeywordRank }) {
+  // 12-11 小積木：「純 icon 看不懂，至少要附上大概的網頁標題」
   return (
-    <div>
-      <div className="grid grid-cols-11 gap-1">
-        {r.top.map((t) => (
-          <a
-            key={t.rank}
-            href={t.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            title={`${t.rank}. ${t.domain}｜${t.title}`}
-            style={{ textDecoration: "none" }}
-            className={`flex h-9 flex-col items-center justify-center rounded border text-[12px] leading-tight no-underline ${t.isSelf ? "border-[var(--goldInk)] bg-lime font-bold text-ink" : t.isPlatform ? "border-line bg-inset text-ink3" : "border-line bg-card text-ink2 hover:border-ink"}`}
-          >
-            <span className="tabular-nums">{t.rank}</span>
-            <span className="w-full truncate px-0.5 text-center text-[10px]">{t.isSelf ? "你" : t.domain.replace(/^www\./, "").split(".")[0]}</span>
-          </a>
-        ))}
-        {!r.selfRank && (
-          <span className="col-start-11 flex h-9 flex-col items-center justify-center rounded border border-dashed border-[var(--goldInk)] text-[12px] leading-tight text-[var(--goldInk)]">
-            <span>你</span>
-            <span className="text-[10px]">10 名外</span>
+    <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-5">
+      {r.top.map((t) => (
+        <a
+          key={t.rank}
+          href={t.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          title={t.title}
+          style={{ textDecoration: "none" }}
+          className={`flex flex-col gap-1.5 rounded-lg border p-3 ${t.isSelf ? "border-[var(--goldInk)] bg-lime/30" : "border-line bg-card hover:border-ink"}`}
+        >
+          <span className="flex items-center gap-2">
+            <span className="text-[17px] font-bold tabular-nums text-ink">{t.rank}</span>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={logoOf(t.domain)} alt="" width={20} height={20} className="shrink-0 rounded" />
+            <span className="min-w-0 truncate text-[13px] text-ink2">{t.domain.replace(/^www\./, "")}</span>
+            {t.isSelf && <span className="ml-auto shrink-0 rounded bg-lime px-1.5 text-[13px] font-bold text-ink">你</span>}
           </span>
-        )}
-      </div>
-      <p className="mt-1 text-[12px] text-ink3">Google 第一頁：金色是你、灰色是討論區或平台</p>
-      {/* 12-03 小積木：「原文呢」——標題直接列出來，點了開原文；前 3 個攤開，其他收起來 */}
-      <TopList items={r.top.slice(0, 3)} />
-      {r.top.length > 3 && (
-        <details className="mt-1">
-          <summary className="cursor-pointer text-[14px] font-medium text-ink2">第 4～{r.top.length} 名</summary>
-          <TopList items={r.top.slice(3)} />
-        </details>
+          <span className="line-clamp-2 text-[15px] leading-snug text-ink">{t.title || t.domain}</span>
+        </a>
+      ))}
+      {!r.selfRank && (
+        <span className="flex items-center justify-center gap-2 rounded-lg border-2 border-dashed border-fail p-3 text-[15px] font-bold text-fail">
+          沒有你
+        </span>
       )}
     </div>
   );
 }
 
-function TopList({ items }: { items: KeywordRank["top"] }) {
-  return (
-    <ol className="mt-2 space-y-1 text-[15px]">
-      {items.map((t) => (
-        <li key={t.rank} className={`flex gap-2 rounded px-1.5 py-0.5 ${t.isSelf ? "bg-lime/20" : ""}`}>
-          <span className="w-[1.4em] shrink-0 text-right tabular-nums text-ink3">{t.rank}</span>
-          <span className="min-w-0 flex-1">
-            <a href={t.url} target="_blank" rel="noopener noreferrer" className={`report-table-link ${t.isSelf ? "font-bold" : ""}`}>
-              {t.title || t.domain}
-            </a>
-            <span className="ml-2 text-[13px] text-ink3">
-              {t.domain.replace(/^www\./, "")}
-              {t.isPlatform ? "・討論區／平台" : ""}
-            </span>
-          </span>
-        </li>
-      ))}
-    </ol>
-  );
-}
+const ACTION: Record<Direction, { label: string; list: string }> = {
+  write: { label: "另外寫一篇", list: "這篇要寫的段落" },
+  fix: { label: "改這一頁的標題和內容", list: "要補的內容" },
+  community: { label: "去討論區分享經驗", list: "可以分享什麼" },
+  switch: { label: "換成客人更可能搜的字", list: "" },
+};
 
 function Result({ r }: { r: KeywordRank }) {
-  const [first, ...rest] = r.todos;
+  // 舊報告沒有 direction：沒有對應的頁＝另外寫一篇，其他＝改那一頁
+  const dir: Direction = r.direction ?? (needsNewPage(r) ? "write" : "fix");
+  const act = ACTION[dir];
+  const main = dir === "switch" ? (r.altKeywords ?? []).join("、") : r.titleSuggestion || r.todos[0]?.what;
+  const talk = r.top.filter((t) => t.isPlatform).length;
   return (
     <div id={`kw-${encodeURIComponent(r.keyword)}`} className="scroll-mt-4 rounded-xl border border-line bg-card shadow-[0_1px_3px_rgba(48,60,84,.07)] p-5">
-      <div className="grid gap-5 sm:grid-cols-[110px_minmax(0,1fr)]">
-        <div className={`flex flex-col items-center justify-center rounded-lg py-3 ${r.selfRank ? "bg-lime/25" : "bg-inset"}`}>
-          {r.selfRank ? (
-            <>
-              <span className="text-[40px] font-bold leading-none tabular-nums text-ink">{r.selfRank}</span>
-              <span className="mt-1 text-[13px] text-ink2">Google 第 {r.selfRank} 名</span>
-            </>
-          ) : (
-            <>
-              <span className="text-[22px] font-bold leading-none text-ink3">未上榜</span>
-              <span className="mt-1 text-[13px] text-ink3">第一頁沒有你</span>
-            </>
-          )}
-        </div>
-        <div className="min-w-0">
-          <p className="text-[18px] font-bold text-ink">{r.keyword}</p>
-          {r.verdict ? <p className="mt-1 text-[16px] leading-relaxed text-ink">{r.verdict}</p> : <p className="mt-1 text-[15px] text-ink3">這次沒有產生建議，可以重查一次。</p>}
-          {first && (
-            <div className="mt-3 rounded-lg border border-lime/60 bg-lime/[.08] px-4 py-3">
-              <p className="text-[13px] font-semibold text-[var(--goldInk)]">先補這段</p>
-              <p className="mt-0.5 text-[15px] leading-relaxed text-ink">{first.what}</p>
-            </div>
-          )}
-          {r.titleSuggestion && (
-            <p className="mt-3 text-[15px]">
-              <span className="mr-2 rounded bg-inset px-2 py-0.5 text-[13px] text-ink2">建議網頁標題</span>
-              <span className="font-medium text-ink">{r.titleSuggestion}</span>
-            </p>
-          )}
-          {r.selfPage && (
-            <p className="mt-2 text-[13px] text-ink3">
-              要改的是這頁：
-              <a href={r.selfPage.url} target="_blank" rel="noopener noreferrer" className="report-table-link">
-                {r.selfPage.title.split(/[｜|]/)[0].trim() || r.selfPage.url}
-              </a>
-            </p>
-          )}
-        </div>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <p className="text-[20px] font-bold text-ink">{r.keyword}</p>
+        {r.selfRank ? (
+          <span className="rounded-full bg-lime px-3 py-0.5 text-[15px] font-bold text-ink">✓ 第 {r.selfRank} 名</span>
+        ) : (
+          <span className="rounded-full border border-fail px-3 py-0.5 text-[15px] font-bold text-fail">✗ 不在第一頁</span>
+        )}
       </div>
 
-      <div className="mt-4 border-t border-line pt-4">
-        <SerpStrip r={r} />
-      </div>
-      {rest.length > 0 && (
-        <details className="mt-3">
-          <summary className="cursor-pointer text-[14px] font-medium text-ink2">還可以補的 {rest.length} 點</summary>
-          <ul className="mt-2 space-y-2 pl-1">
-            {rest.map((t) => (
-              <li key={t.what} className="text-[15px] leading-relaxed text-ink">
-                • {t.what}
-                {t.basis && <span className="block pl-3 text-[13px] text-ink3">為什麼：{t.basis}</span>}
-              </li>
-            ))}
-          </ul>
-        </details>
+      <SerpStrip r={r} />
+
+      {talk > 0 && (
+        <p className="mt-3 text-[15px] text-ink2">
+          第一頁 {r.top.length} 個有 <b className="text-ink">{talk} 個</b>是討論區或平台
+        </p>
       )}
+
+      {main && (
+        <div className="mt-3 flex items-center gap-4 rounded-lg border border-lime/60 bg-lime/[.08] px-4 py-3">
+          <div className="min-w-0">
+            <p className="text-[14px] font-semibold text-[var(--goldInk)]">{act.label}{dir === "write" && needsNewPage(r) ? "，首頁不用改" : ""}</p>
+            <p className="text-[17px] font-bold text-ink">{main}</p>
+          </div>
+        </div>
+      )}
+
+      <details className="mt-3">
+        <summary className="cursor-pointer text-[15px] font-medium text-ink2">看細節</summary>
+        <div className="mt-3 space-y-5 text-[16px] leading-relaxed text-ink">
+          <div>
+            <p className="font-bold">為什麼</p>
+            <p className="mt-1">{r.verdict || "這次沒有產生建議，可以重查一次。"}</p>
+          </div>
+          {r.todos.length > 0 && (
+            <div>
+              <p className="font-bold">{act.list}</p>
+              {r.selfPage && dir === "fix" && (
+                <p className="mt-1">
+                  <a href={r.selfPage.url} target="_blank" rel="noopener noreferrer" className="report-table-link">
+                    {r.selfPage.title.split(/[｜|]/)[0].trim() || r.selfPage.url}
+                  </a>
+                </p>
+              )}
+              <ol className="mt-1 list-decimal space-y-2 pl-6">
+                {r.todos.map((t) => (
+                  <li key={t.what}>
+                    {t.what}
+                    {t.basis && <span className="block text-[14px] text-ink2">{t.basis}</span>}
+                  </li>
+                ))}
+              </ol>
+            </div>
+          )}
+        </div>
+      </details>
     </div>
   );
 }
