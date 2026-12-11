@@ -87,6 +87,7 @@ export interface RecommendedName {
 
 export interface RecommendVisibility {
   brandName: string;
+  namesV?: number; // 2＝對手以品牌計次（12-11）；沒有的舊報告第一次打開時重算，見 geo-backfill-name
   aliases?: string[]; // 見 RecommendInput.aliases
   questions: RecommendQuestionResult[];
   names: RecommendedName[];
@@ -455,6 +456,7 @@ ${about ? `\n${brandName} 的官網這樣介紹自己（用來判斷誰跟它是
 規則：
 - 絕對不要抽：軟體／工具／技術名稱（n8n、OpenAI、Claude、Zapier 這類）、成分或原料名、泛稱（「線上課程平台」「藥妝店」「官方文件」）、文章標題。
 - 抽的是「誰」，不是「哪篇文章」：回答寫「TheAI學院的 n8n 完整教學」就抽「TheAI學院」；寫「【n8n 中文教學】從零打造…」這種標題，要抽發這篇的網站或作者，抽不出來就跳過。
+- 抽品牌，不是抽商品：回答寫「晨禾Morni 高纖燕麥飲EX」就抽「晨禾Morni」，商品名、系列名、型號、規格都不要帶。只有商品名、看不出是哪個品牌的才寫商品名。同一個品牌推了好幾款商品，只列一次。
 - 同一個對象的不同寫法（「屈臣氏 Watsons」「屈臣氏台灣（Watsons）Blog」）只算一個，用最短、最常見的那個名字。
 - 名字照回答裡的寫法，不要翻譯；同一回答重複出現只列一次。
 - 分不清時，看客人會不會「選它而不選 ${brandName}」：會就是 brand，不會就是 channel。要找人幫忙客製的客人，不會拿現成軟體跟接案者二選一。
@@ -483,6 +485,30 @@ function tokenSubset(short: string, long: string): boolean {
   const a = nameTokens(short);
   const b = new Set(nameTokens(long));
   return a.length > 0 && a.every((t) => b.has(t));
+}
+
+// 每份回答分開抽，同一家會出現好幾種寫法（「船井」「船井生醫」「MIHONG 米鴻」「MIHONG」）。是不是同一家要看意思，
+// 交給 AI 一次看完整份名單；12-11 Simply 那份 MIHONG 3 次被算成 2 次。回傳「寫法 → 代表名」，失敗回空表，照舊用字面合併。
+async function groupSameBrand(names: string[], apiKey: string): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (names.length < 2) return out;
+  const prompt = `下面是從幾份 AI 回答抽出來的品牌名單。請找出「同一個品牌的不同寫法」（中文名／英文名、簡稱／全名、有沒有帶公司或商品字）。
+
+${names.map((n, i) => `(${i}) ${n}`).join('\n')}
+
+規則：
+- 確定是同一個品牌才放一組；只是名字像、同一個品類、同集團的不同品牌，都不算。不確定就不要放。
+- 只列有兩個以上寫法的組。name 從那一組的寫法裡挑一個：品牌名完整、不帶商品名的。
+
+只回傳 JSON：{"groups":[{"ids":[0,3],"name":"…"}]}`;
+  const p = parseJson<{ groups?: { ids?: unknown; name?: unknown }[] }>(await askJson(prompt, apiKey, 900, 'openai/gpt-4.1').catch(() => ''));
+  for (const g of Array.isArray(p?.groups) ? p!.groups! : []) {
+    const members = [...new Set((Array.isArray(g.ids) ? g.ids : []).map(Number))].map((i) => names[i]).filter(Boolean);
+    if (members.length < 2 || members.some((m) => out.has(m))) continue;
+    const rep = members.find((m) => m === g.name) ?? members[0];
+    for (const m of members) out.set(m, rep);
+  }
+  return out;
 }
 
 export async function extractRecommendedNames(
@@ -578,8 +604,22 @@ export async function extractRecommendedNames(
     }
   }
 
-  // 合併：短名優先當代表，長名的回答／引擎併進去
-  const sortedByLength = [...entries].sort((a, b) => a.norm.length - b.norm.length);
+  // 先照 AI 判斷的同一家合併（自家另外算，不跟對手混；品牌和通路也不混）
+  const rep = await groupSameBrand(entries.filter((e) => !e.isSelf).map((e) => e.name), apiKey);
+  const grouped: Entry[] = [];
+  for (const e of entries) {
+    const name = e.isSelf ? undefined : rep.get(e.name);
+    const host = name ? grouped.find((g) => !g.isSelf && g.kind === e.kind && rep.get(g.name) === name) : undefined;
+    if (!host) {
+      grouped.push(name ? { ...e, name, norm: normalizeForMerge(name) } : e);
+      continue;
+    }
+    for (const i of e.answers) host.answers.add(i);
+    for (const g of e.engines) host.engines.add(g);
+  }
+
+  // 再照字面合併：短名優先當代表，長名的回答／引擎併進去
+  const sortedByLength = [...grouped].sort((a, b) => a.norm.length - b.norm.length);
   const merged: Entry[] = [];
   for (const e of sortedByLength) {
     const host = merged.find((m) => (m.norm.length >= 3 && e.norm.includes(m.norm)) || tokenSubset(m.name, e.name));
@@ -887,6 +927,7 @@ export async function runRecommendVisibility(
     ...(aliases.length ? { aliases } : {}),
     questions: questionsWithAnswers,
     names,
+    ...(names.length ? { namesV: 2 } : {}),
     askedAt,
     totalAnswers: flat.length,
     citedSelfCount: questionsWithAnswers.reduce((n, q) => n + q.results.filter((r) => r.citedSelf).length, 0),
