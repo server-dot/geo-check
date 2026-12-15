@@ -17,7 +17,7 @@ export function GET() {
   const lines = [
     `# ${SITE_NAME}｜${SITE_TAGLINE}`,
     '',
-    `> 免費的 AI 搜尋能見度健檢工具，由台北的 SEO／AI SEO 團隊積木媒體行銷經營。GEO 健檢實際去問 Perplexity、ChatGPT、Google AI 摘要推薦了誰、怎麼說你的品牌，並檢查 AI 爬蟲有沒有被擋、llms.txt 與無障礙；SEO 健檢查 Google 關鍵字排名與多頁網站健檢。`,
+    `> 免費的 AI 搜尋能見度健檢工具，由台北的 SEO／AI SEO 團隊積木媒體行銷經營。GEO 健檢實際去問 Perplexity、ChatGPT、Google AI 摘要、Gemini 推薦了誰、怎麼說你的品牌，並檢查 AI 爬蟲有沒有被擋、llms.txt 與無障礙；SEO 健檢查 Google 關鍵字排名與多頁網站健檢。`,
     '',
     '## 主要頁面',
     '',

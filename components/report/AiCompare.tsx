@@ -9,7 +9,7 @@ import type { RivalMapLike } from "./CompetitorCompare";
 
 const ASPECTS = ["價格", "成分配方", "適合誰", "優點", "缺點或限制"];
 const ENGINE = (e: string) => (e.startsWith("ChatGPT") ? "ChatGPT" : e.startsWith("Google") ? "Google" : e.split(/[（(]/)[0]);
-const CHIP: Record<string, string> = { ChatGPT: "#1f7a4d", Perplexity: "#2a78d6", Google: "#6550d2" };
+const CHIP: Record<string, string> = { ChatGPT: "#1f7a4d", Perplexity: "#2a78d6", Google: "#6550d2", Gemini: "#b34a17" };
 
 // 跟查到的售價對不上的說法：只抓「最貴、最便宜、平價」這種明確的
 function priceConflict(quote: string, brand: string, map: RivalMapLike | null | undefined): string {
@@ -128,7 +128,7 @@ export function AskCompare({ jobId, onDone }: { jobId: string | null; onDone: (d
     <div className="rounded-[10px] border border-line bg-card p-5">
       <p className="text-[17px] font-bold text-ink">AI 怎麼比較你和對手</p>
       <button type="button" onClick={go} disabled={busy} className="mt-3 rounded-lg bg-ink px-4 py-2 text-[15px] font-semibold text-paper disabled:opacity-50">
-        {busy ? "正在問三家 AI，約 1～2 分鐘…" : "問三家 AI 比較"}
+        {busy ? "正在問四家 AI，約 1～2 分鐘…" : "問四家 AI 比較"}
       </button>
       {err && <p className="mt-2 text-[15px] text-fail">✗ {err}</p>}
     </div>
@@ -180,7 +180,7 @@ export function AiCompareView({ data, map }: { data: AiCompare; map?: RivalMapLi
         </tbody>
       </table>
       <details className="mt-4 border-t border-line pt-4">
-        <summary className="cursor-pointer text-[15px] font-semibold text-ink2 hover:text-ink">看三家 AI 的完整回答和引用來源</summary>
+        <summary className="cursor-pointer text-[15px] font-semibold text-ink2 hover:text-ink">看各家 AI 的完整回答和引用來源</summary>
         <p className="mt-3 text-[14px] text-ink3">問題：{data.question}</p>
         {data.answers.map((x) => (
           <div key={x.engine} className="mt-4">

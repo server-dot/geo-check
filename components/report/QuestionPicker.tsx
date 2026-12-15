@@ -206,7 +206,7 @@ export function QuestionPicker<R>({
 
       <div className="mt-6 flex flex-wrap items-center gap-3 border-t border-line pt-4">
         <button type="button" onClick={submit} disabled={busy || picked.length === 0} className="rounded-lg bg-ink px-5 py-2.5 text-[15px] font-semibold text-paper disabled:opacity-50">
-          {busy ? (admin ? step || "開始…" : "問 AI 中，約 1～2 分鐘…") : `問 AI（已勾 ${picked.length}/${max}）${admin ? `・約 US$${(picked.length * 0.08).toFixed(1)}` : ""}`}
+          {busy ? (admin ? step || "開始…" : "問 AI 中，約 1～2 分鐘…") : `問 AI（已勾 ${picked.length}/${max}）${admin ? `・約 US$${(picked.length * 0.12).toFixed(1)}` : ""}`}
         </button>
         {onCancel && (
           <button type="button" onClick={onCancel} disabled={busy} className="text-[15px] text-ink3">

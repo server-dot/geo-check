@@ -108,6 +108,6 @@ export interface LinePlanInput {
 }
 export const MAX_LINE_KEYWORDS = 8;
 export const MAX_NAMED_RIVALS = 3;
-// 估價用（11-24）：每個字問三家 AI 約 0.11、Google 比對 0.03；定位、評價、對到哪頁等分析約 0.3；媒體、對手官網、論壇搜尋約 0.15
-export const estimateUsd = (n: number) => Math.round((n * 0.14 + 0.45) * 100) / 100;
+// 估價用（11-24）：每個字問四家 AI 約 0.15、Google 比對 0.03；定位、評價、對到哪頁等分析約 0.3；媒體、對手官網、論壇搜尋約 0.15
+export const estimateUsd = (n: number) => Math.round((n * 0.18 + 0.45) * 100) / 100;
 export const pageName = (p: { title: string; url: string }) => p.title.replace(/【[^】]*】/g, '').split(/[｜|]/)[0].trim().slice(0, 24) || p.url;

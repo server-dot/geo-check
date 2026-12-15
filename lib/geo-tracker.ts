@@ -18,7 +18,7 @@ export interface TrackerRow {
   advice: string;
 }
 export interface TrackerEngine {
-  engine: string; // ChatGPT Search / Perplexity / Google AIO
+  engine: string; // ChatGPT Search / Perplexity / Google AIO / Gemini
   date: string; // 2026-12-08
   rows: TrackerRow[];
 }
@@ -35,6 +35,7 @@ const ENGINES: { label: string; match: (e: string) => boolean }[] = [
   { label: 'ChatGPT Search', match: (e) => e.includes('ChatGPT') },
   { label: 'Perplexity', match: (e) => e.includes('Perplexity') },
   { label: 'Google AIO', match: (e) => e.includes('Google') },
+  { label: 'Gemini', match: (e) => e.includes('Gemini') },
 ];
 
 const pct = (n: number, d: number) => (d ? `${Math.round((n / d) * 100)}%（${n}/${d}）` : '—');

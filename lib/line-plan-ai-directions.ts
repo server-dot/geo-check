@@ -106,7 +106,7 @@ export function buildFacts(plan: LinePlan, report: Partial<AuditJob> = {}): Fact
 
 function prompt(plan: LinePlan, facts: Fact[]): string {
   const lines = [...new Set(plan.keywords.map((k) => k.line))];
-  return `你是台灣的 AI 搜尋（GEO）與 SEO 顧問。這份作戰清單的目標：讓「${plan.brand}」的這幾條產品線在 Google 和 AI（ChatGPT、Perplexity、Google AI 摘要）被推薦——${lines.join('、')}。
+  return `你是台灣的 AI 搜尋（GEO）與 SEO 顧問。這份作戰清單的目標：讓「${plan.brand}」的這幾條產品線在 Google 和 AI（ChatGPT、Perplexity、Google AI 摘要、Gemini）被推薦——${lines.join('、')}。
 下面是這次查到的事實表，每筆有編號。請讀完整張表，判斷未來 3～6 個月最該做的 3 件大事（大方向），照影響大小排序。
 
 要求：

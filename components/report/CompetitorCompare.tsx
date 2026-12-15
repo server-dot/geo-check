@@ -326,7 +326,7 @@ export function CompetitorCompare({
       <p className="text-[13px] leading-relaxed text-ink3">
         只比 AI 這次推過的同類業者。
         {map.product && `價位是這個品牌「${map.product}」全系列商品換算每 100ml（或 100g）的中間價，不含組合；促銷會變動。通路是購物搜尋看得到的，不代表全部。`}
-        {map.y.kind === "stance" && `定位看三家 AI 的回答原文裡，每家被講到幾項偏「${map.y.high}」的成分或訴求。`}
+        {map.y.kind === "stance" && `定位看各家 AI 的回答原文裡，每家被講到幾項偏「${map.y.high}」的成分或訴求。`}
         {map.missing && map.missing.length > 0 && `查不到足夠資料、沒畫的：${map.missing.map(shortName).join("、")}。`}
       </p>
     </div>

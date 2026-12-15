@@ -50,6 +50,6 @@ export async function buildTrackerWorkbook(t: GeoTracker): Promise<Buffer> {
     ws.addRow(['備註', t.notes.join('\n')]);
   }
   ws.addRow([]);
-  ws.addRow(['題數', `一般題 ${t.general} 題、問到品牌 ${t.aboutBrand} 題；每題問 ChatGPT、Perplexity、Google 各一次（Google 只有出 AI 摘要的題才算）`]);
+  ws.addRow(['題數', `一般題 ${t.general} 題、問到品牌 ${t.aboutBrand} 題；每題問 ChatGPT、Perplexity、Google、Gemini 各一次（Google 只有出 AI 摘要的題才算）`]);
   return Buffer.from(await wb.xlsx.writeBuffer());
 }

@@ -17,7 +17,7 @@ export const metadata: Metadata = {
 const LAYERS = [
   {
     name: "AI 推不推薦你（推薦題）",
-    what: "你勾的最多三題，三家 AI（Perplexity、ChatGPT、Google AI 摘要）的回答點名推薦了誰",
+    what: "你勾的最多三題，四家 AI（Perplexity、ChatGPT、Google AI 摘要、Gemini）的回答點名推薦了誰",
     how: "先列出網友在論壇問過的題目和 AI 產生的題目（都不含品牌名），你勾完才實際去問",
     verdicts: "推薦你 / 沒推薦你 / 查詢失敗",
   },
@@ -35,7 +35,7 @@ const LAYERS = [
   },
   {
     name: "品牌輪廓與評價",
-    what: "直接用品牌名問三家 AI：你是誰、評價如何",
+    what: "直接用品牌名問四家 AI：你是誰、評價如何",
     how: "附回答原文與引用連結；回答認成別人時會標出來",
     verdicts: "正面 / 負面，附原句",
   },
@@ -97,7 +97,7 @@ const FAQS = [
   },
   {
     q: "這跟一般 SEO 檢測有什麼不同？",
-    a: "除了 SEO 該看的東西，我們會用 GPTBot、ClaudeBot 等爬蟲的身分實際請求你的頁面，還會實際去問三家 AI 推薦誰、怎麼說你、參考了哪些網站。",
+    a: "除了 SEO 該看的東西，我們會用 GPTBot、ClaudeBot 等爬蟲的身分實際請求你的頁面，還會實際去問四家 AI 推薦誰、怎麼說你、參考了哪些網站。",
   },
   {
     q: "可優化為什麼只算半分，不是不給分？",
@@ -139,7 +139,7 @@ export default function ScoringPage() {
             每一項都是<mark className="lime-highlight">實測結果。</mark>
           </>
         }
-        lede="GEO 健檢實際去問三家 AI，不打總分；SEO 健檢查 Google 排名、跑多頁深度健檢，有 0–100 的總分。讀不到答案時標成無法判定。"
+        lede="GEO 健檢實際去問四家 AI，不打總分；SEO 健檢查 Google 排名、跑多頁深度健檢，有 0–100 的總分。讀不到答案時標成無法判定。"
       />
 
       <Section k="01" eyebrow="WHAT WE CHECK" title="檢查什麼">

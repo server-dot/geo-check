@@ -1,5 +1,5 @@
 import type { LinePlan } from './line-plan-types';
-import { AI_TEXT, FORUM_KINDS, FORUM_SITES, cleanForumTitle, forumAdvice, forumKind, type ForumAdvice, pagePath, rankText, fallbackPageName, pageKind, samePage, cleanPageName, uniqueLabels, NO_DATA_NOTE, RIVAL_LEGEND, RIVAL_MARK_TEXT, rivalMatrix, type RivalMark, topHref, topSplit, topTitle, type PlanForumPost, type TopHit } from './line-plan-view';
+import { AI_TEXT, aiStateOf, planEngines, FORUM_KINDS, FORUM_SITES, cleanForumTitle, forumAdvice, forumKind, type ForumAdvice, pagePath, rankText, fallbackPageName, pageKind, samePage, cleanPageName, uniqueLabels, NO_DATA_NOTE, RIVAL_LEGEND, RIVAL_MARK_TEXT, rivalMatrix, type RivalMark, topHref, topSplit, topTitle, type PlanForumPost, type TopHit } from './line-plan-view';
 
 // 作戰清單「下載報告（HTML）」：一個檔案就能打開，不用登入、不連我們的網站。
 // 12-02 小積木：用戶可以選報告版（HTML）或 Excel。報告版「多點圖、不要細節到太誇張」：
@@ -26,11 +26,11 @@ const topsHtml = (top: TopHit[]) => {
   const { first, rest } = topSplit(top);
   return `<ul class="pills col">${first.map(hitLi).join('')}</ul>${rest.length ? `<details><summary>看第 4～${3 + rest.length} 名</summary><ul class="pills col">${rest.map(hitLi).join('')}</ul></details>` : ''}`;
 };
-// 健檢時問過的題目：沒查 Google，只有三家 AI
-const askedHtml = (rows: NonNullable<LinePlan['asked']>) =>
+// 健檢時問過的題目：沒查 Google，只有各家 AI
+const askedHtml = (rows: NonNullable<LinePlan['asked']>, engines: string[]) =>
   rows.length
-    ? `<tr><td colspan="6" class="sub">健檢時問過的題目（沒重問）</td></tr>${rows
-        .map((q) => `<tr><td class="b">${esc(q.question)}</td><td class="muted">—</td><td class="muted">—</td>${q.ai.map((a) => `<td class="nowrap ${a.state === 'named' ? 'y' : a.state === 'not' ? 'n' : 'muted'}">${AI_TEXT[a.state]}</td>`).join('')}</tr>`)
+    ? `<tr><td colspan="${3 + engines.length}" class="sub">健檢時問過的題目（沒重問）</td></tr>${rows
+        .map((q) => `<tr><td class="b">${esc(q.question)}</td><td class="muted">—</td><td class="muted">—</td>${engines.map((e) => aiStateOf(q, e)).map((st) => `<td class="nowrap ${st === 'named' ? 'y' : st === 'not' ? 'n' : 'muted'}">${AI_TEXT[st]}</td>`).join('')}</tr>`)
         .join('')}`
     : '';
 const section = (id: string, title: string, note: string, body: string, iconSvg = '', color = '#5f6a80') =>
@@ -110,8 +110,6 @@ const DIR_ICON: [RegExp, string, string][] = [
 ];
 const dirIcon = (title: string) => DIR_ICON.find(([re]) => re.test(title)) ?? ['#5f6a80', '#5f6a80', ICON.other];
 
-const ENGINES = ['Perplexity', 'ChatGPT', 'Google AI'] as const;
-
 // 同一張 Logo 會出現幾十次，每次都塞整張圖檔案會到 1.5MB：改成每張圖只在樣式裡放一份，各處用 class 共用。
 // print-color-adjust：列印／存 PDF 時瀏覽器預設不印背景圖，要開起來 Logo 才會在
 function shareImages(html: string): string {
@@ -130,11 +128,13 @@ export function buildPlanHtml(plan: LinePlan, forum: PlanForumPost[], logos: For
   const date = new Date(plan.checkedAt).toLocaleDateString('zh-TW');
   const kws = plan.keywords;
   const n = kws.length;
+  const engines = planEngines([...kws, ...(plan.asked ?? [])]);
+  const engineName = (e: string) => (e === 'Google' ? 'Google AI' : e);
 
   // ① 三張大數字卡
   const onPage = kws.filter((k) => typeof k.rank === 'number').length;
   const aiAny = kws.filter((k) => k.ai.some((a) => a.state === 'named')).length;
-  const perEngine = ENGINES.map((e, i) => ({ e, n: kws.filter((k) => k.ai[i]?.state === 'named').length }));
+  const perEngine = engines.map((e) => ({ e: engineName(e), n: kws.filter((k) => aiStateOf(k, e) === 'named').length }));
   // 12-03 小積木：卡片只有數字看不出是哪幾個字 → 列出進第一頁的字和名次
   // 12-09 小積木：「我看得懂但客戶小白」→ 每張卡一句白話講這個數字是什麼；AI（GEO）放第一張；網友發問卡拿掉（不是你的現況，下面有自己一塊）
   const ranked = kws.filter((k) => typeof k.rank === 'number').sort((a, b) => (a.rank as number) - (b.rank as number));
@@ -150,9 +150,9 @@ export function buildPlanHtml(plan: LinePlan, forum: PlanForumPost[], logos: For
   // ② 目前戰況（原「現在的位置」）：Google 前幾名改成跟網友發問一樣的膠囊，前面放網站小圓標
   const aiCell = (state: keyof typeof AI_TEXT) => `<td class="nowrap"><span class="st ${state === 'named' ? 'y' : state === 'not' ? 'n' : 'na'}">${AI_TEXT[state]}</span></td>`;
   const pos = section('position', 'AI 搜尋能見度', `我們依你的網站挑了 ${n} 個客人會搜的關鍵字，替你拿去問 AI、查 Google，看有沒有出現你`,
-    `${cards}<table><thead><tr><th>關鍵字</th><th>Google 名次</th><th>Google 排在前面的網頁</th>${ENGINES.map((e) => `<th>${e}</th>`).join('')}</tr></thead><tbody>${kws
-      .map((k) => `<tr><td class="b">${esc(k.keyword)}</td><td class="nowrap"><span class="st ${typeof k.rank === 'number' ? 'y' : k.rank === 'failed' ? 'na' : 'n'}">${rankText(k.rank)}</span></td><td class="tops">${topsHtml(k.top)}</td>${k.ai.map((a) => aiCell(a.state)).join('')}</tr>`)
-      .join('')}${askedHtml(plan.asked ?? [])}</tbody></table><p class="muted">${NO_DATA_NOTE}</p>`, SEC_ICON.position, '#2a78d6');
+    `${cards}<table><thead><tr><th>關鍵字</th><th>Google 名次</th><th>Google 排在前面的網頁</th>${engines.map((e) => `<th>${engineName(e)}</th>`).join('')}</tr></thead><tbody>${kws
+      .map((k) => `<tr><td class="b">${esc(k.keyword)}</td><td class="nowrap"><span class="st ${typeof k.rank === 'number' ? 'y' : k.rank === 'failed' ? 'na' : 'n'}">${rankText(k.rank)}</span></td><td class="tops">${topsHtml(k.top)}</td>${engines.map((e) => aiCell(aiStateOf(k, e))).join('')}</tr>`)
+      .join('')}${askedHtml(plan.asked ?? [], engines)}</tbody></table><p class="muted">${NO_DATA_NOTE}</p>`, SEC_ICON.position, '#2a78d6');
 
   // 品牌作戰方略（原「大方向」）：12-10 Belle 要放最下面，讓積木能服務的往上（12-09 原本放第一塊）；名字要一看就懂；每條一張圖示卡，文字保留完整
   const dirs = plan.directions?.length

@@ -170,6 +170,7 @@ const ENGINE_HOST: [string, string][] = [
   ["Perplexity", "perplexity.ai"],
   ["ChatGPT", "chatgpt.com"],
   ["Google", "google.com"],
+  ["Gemini", "gemini.google.com"],
 ];
 function EngineChip({ name, state }: { name: string; state: "yes" | "no" | "none" }) {
   const host = ENGINE_HOST.find(([k]) => name.startsWith(k))?.[1];

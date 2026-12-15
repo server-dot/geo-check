@@ -24,6 +24,7 @@ function sourceOf(t: Tape, req: Record<string, unknown> | null): string {
   if (host.includes("serpapi")) return new URL(t.url).searchParams.get("engine") === "google_ai_overview" ? "Google AI 摘要（補抓）" : "Google AI 摘要";
   const model = typeof req?.model === "string" ? req.model : "";
   if (model.startsWith("perplexity")) return `Perplexity（${model}）`;
+  if (model.startsWith("google/gemini") && req?.plugins) return `Gemini（${model}）`;
   if (req?.plugins) return `ChatGPT（${model}）`;
   return `整理用的 AI（${model}）`;
 }

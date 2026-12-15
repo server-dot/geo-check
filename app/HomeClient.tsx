@@ -77,9 +77,9 @@ function useCountUpProgress(durationMs = 1100): number {
 }
 
 const HOME_CHECKS = [
-  { name: "AI 推不推薦你", why: "用客人會問的題目去問 Perplexity、ChatGPT、Google AI 摘要，看點名了誰、有沒有你（最多勾三題）" },
+  { name: "AI 推不推薦你", why: "用客人會問的題目去問 Perplexity、ChatGPT、Google AI 摘要、Gemini，看點名了誰、有沒有你（最多勾三題）" },
   { name: "AI 為什麼沒推你", why: "每題列出你最接近的網頁、AI 推別人的理由原文、可以補什麼" },
-  { name: "AI 怎麼說你", why: "品牌輪廓和評價，附三家 AI 的回答原文" },
+  { name: "AI 怎麼說你", why: "品牌輪廓和評價，附四家 AI 的回答原文" },
   { name: "誰跟你搶客人", why: "AI 推過的業者各站在哪個市場位置，跟你差在哪" },
   { name: "AI 參考了哪些網站、網友在問什麼", why: "引用的網頁分類整理；Dcard、PTT、Threads 等論壇的相關問題附連結" },
   { name: "網站總體健檢", why: "回答客人的 AI 有沒有被擋、llms.txt、無障礙（WCAG）" },
@@ -91,7 +91,7 @@ const HOME_STEPS = [
   {
     no: "02",
     title: "勾題目、問 AI",
-    body: "GEO 健檢列出網友問過的和客人可能會問的題目，勾最多三題去問三家 AI。",
+    body: "GEO 健檢列出網友問過的和客人可能會問的題目，勾最多三題去問四家 AI。",
     Icon: StepAuditIcon,
   },
   { no: "03", title: "看報告", body: "AI 推薦了誰、為什麼不是你、可以先補哪一頁。", Icon: StepReportIcon },
@@ -1575,7 +1575,7 @@ export default function HomeClient({
   const countUpT = useCountUpProgress();
   const stats = [
     { num: Math.round(checkedCount * countUpT), unit: "個網站", label: "已經跑過這份健檢", note: "多數是台灣的中小企業與品牌官網" },
-    { num: Math.round(3 * countUpT), unit: "家 AI", label: "實際去問它們推薦誰", note: "Perplexity、ChatGPT、Google AI 摘要" },
+    { num: Math.round(4 * countUpT), unit: "家 AI", label: "實際去問它們推薦誰", note: "Perplexity、ChatGPT、Google AI 摘要、Gemini" },
     { num: Math.round(checkCount * countUpT), unit: "項 SEO 深度健檢", label: "多頁取樣，逐項給出量到的值", note: "結構化資料、技術與索引、內容與追蹤、品牌與權威" },
   ];
   const [url, setUrl] = useState("");
@@ -1898,7 +1898,7 @@ export default function HomeClient({
                 <mark className="bg-transparent whitespace-nowrap text-lime">答案裡</mark>嗎？
               </h1>
               <p className="mt-[22px] max-w-[32em] text-[17.5px] text-[#c6cdda]">
-                GEO 健檢實際去問三家 AI：推薦了誰、怎麼說你、為什麼不是你；SEO 健檢查 Google 關鍵字排名，並多頁檢查標題、結構與收錄。
+                GEO 健檢實際去問四家 AI：推薦了誰、怎麼說你、為什麼不是你；SEO 健檢查 Google 關鍵字排名，並多頁檢查標題、結構與收錄。
               </p>
               <form onSubmit={handleCheck} className="pointer-events-auto mt-9 max-w-[560px]">
                 <KindPicker kind={kind} onChange={setKind} />
@@ -2301,7 +2301,7 @@ export default function HomeClient({
                   <DashSection
                     id="questions"
                     title="選題目問 AI"
-                    desc={`勾最多 ${me?.admin ? MAX_PICK_ADMIN : MAX_PICK} 題問 Perplexity、ChatGPT、Google AI 摘要，看 AI 推薦誰。網友問過＝有人這樣問，不代表很多人問`}
+                    desc={`勾最多 ${me?.admin ? MAX_PICK_ADMIN : MAX_PICK} 題問 Perplexity、ChatGPT、Google AI 摘要、Gemini，看 AI 推薦誰。網友問過＝有人這樣問，不代表很多人問`}
                   >
                     <QuestionPicker<RecommendVisibility> admin={!!me?.admin} jobId={reportJobId} candidates={candidates} onDone={(r) => setRecommendOverride(r)} />
                   </DashSection>
@@ -2369,7 +2369,7 @@ export default function HomeClient({
 
             {reportKind === "geo" && me?.admin && reportJobId && (
               <div className="mt-12">
-                <DashSection id="line-plan" title="作戰清單（內部）" desc="按「產生」才會跑（會花 AI 費用），挑產品線查 Google 和三家 AI，列出要做什麼。只有公司帳號看得到">
+                <DashSection id="line-plan" title="作戰清單（內部）" desc="按「產生」才會跑（會花 AI 費用），挑產品線查 Google 和四家 AI，列出要做什麼。只有公司帳號看得到">
                   <LinePlan jobId={reportJobId} />
                 </DashSection>
               </div>
@@ -2385,7 +2385,7 @@ export default function HomeClient({
 
             {reportKind === "geo" && me?.admin && reportJobId && (
               <div className="mt-12">
-                <DashSection id="geo-tracker" title="GEO 進度表（內部）" desc="三家 AI 各自的提及率、推薦率、官網引用率、對手出現率、引用來源、品牌資訊正確率，照 Relove GEO 進度表格式，可以下載 Excel。只有公司帳號看得到">
+                <DashSection id="geo-tracker" title="GEO 進度表（內部）" desc="四家 AI 各自的提及率、推薦率、官網引用率、對手出現率、引用來源、品牌資訊正確率，照 Relove GEO 進度表格式，可以下載 Excel。只有公司帳號看得到">
                   <GeoTrackerView jobId={reportJobId} refreshKey={recommend?.askedAt} />
                 </DashSection>
               </div>

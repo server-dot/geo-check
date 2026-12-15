@@ -39,9 +39,10 @@ interface UrlCitation {
   url_citation?: { url?: string; title?: string };
 }
 
-// 目前接的兩個即時網頁搜尋模型，都用 OpenRouter 標準化過的 annotations 格式回傳引用來源，
-// 所以可以共用同一套解析邏輯。Gemini 的 Google Search grounding 用的是不同的回應格式
-// （tools/groundingMetadata，不是 annotations），之後要加得另外處理，先不硬湊。
+// 目前接的三個即時網頁搜尋模型，都用 OpenRouter 標準化過的 annotations 格式回傳引用來源，
+// 所以可以共用同一套解析邏輯。
+// Gemini 2026-12-15 加入（Google 原生搜尋，一題約 US$0.04）：引用網址是 vertexaisearch 的轉址、title 只有網域，
+// 要先還原成真網址（resolveGeminiCitations），不然認不出官網、來源分類也會全部算成 Google。
 //
 // ChatGPT 這條 2026-11-11 前接的是 `openai/gpt-4o:online`——`:online` 是 OpenRouter 自己的搜尋外掛（Exa），
 // 不是 ChatGPT 的搜尋，找到的來源跟 chatgpt.com 不同。11-11 拿 Relove 三題在 chatgpt.com 實問比對：
@@ -62,10 +63,16 @@ const ENGINES: { engine: string; model: string; extra?: Record<string, unknown>;
     },
     reasoning: true,
   },
+  {
+    engine: 'Gemini',
+    model: 'google/gemini-3.8-flash',
+    extra: { plugins: [{ id: 'web', engine: 'native' }] },
+    reasoning: true,
+  },
 ];
 const REASONING_TOKENS = 6000;
 
-// 題目沒寫「台灣」時，兩家引擎的搜尋會抓進簡中、日本網站（2026-09-23 實測 Perplexity 引到
+// 題目沒寫「台灣」時，引擎的搜尋會抓進簡中、日本網站（2026-09-23 實測 Perplexity 引到
 // persol-group.co.jp、genee.jp）。system prompt 跟 web_search_options.user_location 對 Perplexity
 // 的搜尋都沒效——它只拿使用者訊息去搜——所以直接接在題目後面。報告上顯示的題目不含這句。
 const LOCALE_SUFFIX = '（我在台灣，請找台灣的資料，用繁體中文回答）';
@@ -109,6 +116,31 @@ async function askModel(
   return { content: msg.content ?? '', citations: msg.annotations ?? [], truncated: data.choices?.[0]?.finish_reason === 'length' };
 }
 
+const GEMINI_REDIRECT_HOST = 'vertexaisearch.cloud.google.com';
+
+// 轉址只回 302＋真網址，不用真的打開對方網站，也不花錢。轉址會過期，
+// 還原不了就退回 title 寫的網域首頁；連網域都沒有才留原本的轉址。
+async function resolveGeminiCitation(c: UrlCitation): Promise<UrlCitation> {
+  const url = c.url_citation?.url ?? '';
+  if (hostnameOf(url) !== GEMINI_REDIRECT_HOST) return c;
+  const title = c.url_citation?.title?.trim() ?? '';
+  let real = '';
+  try {
+    const res = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(8000) });
+    const loc = res.headers.get('location') ?? '';
+    if (/^https?:\/\//.test(loc)) real = loc;
+  } catch {}
+  if (!real && /^[\w-]+(\.[\w-]+)+$/.test(title)) real = `https://${title}/`;
+  return real ? { ...c, url_citation: { url: real, title: title || real } } : c;
+}
+
+// 同一個來源 Gemini 會依引用的段落重複列好幾次，還原後合併（它的回答沒有 [n] 標記，不影響編號）
+async function resolveGeminiCitations(list: UrlCitation[]): Promise<UrlCitation[]> {
+  const uniq = [...new Map(list.map((c) => [c.url_citation?.url, c])).values()];
+  const real = await Promise.all(uniq.map(resolveGeminiCitation));
+  return [...new Map(real.map((c) => [c.url_citation?.url, c])).values()];
+}
+
 export function hostnameOf(url: string): string {
   try {
     return new URL(url).hostname.replace(/^www\./, '');
@@ -148,7 +180,7 @@ async function runOne(
   try {
     const r = await askModel(cfg, query, apiKey, maxTokens);
     content = r.content;
-    rawCitations = r.citations;
+    rawCitations = cfg.engine === 'Gemini' ? await resolveGeminiCitations(r.citations) : r.citations;
     truncated = r.truncated;
   } catch {
     return null;

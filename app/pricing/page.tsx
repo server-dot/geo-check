@@ -17,7 +17,7 @@ const PLANS = [
     label: "01 CHECK",
     price: "免費",
     unit: "健檢工具",
-    features: ["GEO 健檢：問三家 AI 推薦了誰、怎麼說你", "SEO 健檢：關鍵字排名與多頁深度健檢", "Google 帳號登入，GEO、SEO 每天各免費一次"],
+    features: ["GEO 健檢：問四家 AI 推薦了誰、怎麼說你", "SEO 健檢：關鍵字排名與多頁深度健檢", "Google 帳號登入，GEO、SEO 每天各免費一次"],
   },
   {
     label: "02 CONSULT",

@@ -3,7 +3,7 @@
 // ── 報告圖表（recharts）────────────────────────────────────
 // 2026-11-03 小積木：要像 Power BI 那樣的正式圖表（座標軸、格線、滑鼠移上去有數值）。
 // 色盤（dataviz validate_palette.js 驗過，CVD 安全）：
-//   三家 AI ＝ 藍 #2a78d6／綠 #1baf7a／紫 #6250d6（固定順序，跟著 AI 走，不跟名次）
+//   四家 AI ＝ 藍 #2a78d6／綠 #1baf7a／紫 #6250d6／橘 #d9622b（Gemini，12-15 加）（固定順序，跟著 AI 走，不跟名次）
 //   你 ＝ 品牌金；對手 ＝ 灰（焦點＋背景）；正面 ＝ 綠、負面 ＝ 紅（另帶 ✓ ✗ 符號）
 // 綠色對白底只有 2.74:1，所以每張圖都有圖例＋滑鼠提示，不靠顏色單獨辨識。
 
@@ -28,8 +28,9 @@ export const ENGINE_COLORS: Record<string, string> = {
   Perplexity: "#2a78d6",
   ChatGPT: "#1baf7a",
   "Google AI 摘要": "#6250d6",
+  Gemini: "#d9622b",
 };
-const FALLBACK = ["#2a78d6", "#1baf7a", "#6250d6"];
+const FALLBACK = ["#2a78d6", "#1baf7a", "#6250d6", "#d9622b"];
 export const engineColor = (e: string, i: number) => ENGINE_COLORS[e] ?? FALLBACK[i % FALLBACK.length];
 export const SELF = "#fcb418";
 export const RIVAL = "#8f99ab";
@@ -52,7 +53,7 @@ const tooltipStyle = {
   cursor: { fill: "rgba(48,60,84,.05)" },
 };
 
-// 品牌 × 三家 AI：分組直條
+// 品牌 × 各家 AI：分組直條
 export function BrandEngineColumns({
   rows,
   engines,

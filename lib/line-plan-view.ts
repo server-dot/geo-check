@@ -297,13 +297,21 @@ export const topSplit = (top: TopHit[]) => ({ first: top.slice(0, 3), rest: top.
 
 // 12-03 小積木：「怎可能都 0」——作戰清單只看新查的關鍵字，健檢時問過、Perplexity 有推他的題目沒列進來。
 // 健檢那幾題直接帶進「現在的位置」，不重問、不花錢。
+// 12-15 加 Gemini：之前跑的清單沒有這一家，有資料才多一欄，不要整欄「無資料」
+export const PLAN_ENGINES = ['Perplexity', 'ChatGPT', 'Google', 'Gemini'] as const;
+type AiRow = { ai: { engine: string; state: keyof typeof AI_TEXT }[] };
+export function planEngines(rows: AiRow[]): string[] {
+  return PLAN_ENGINES.filter((e) => e !== 'Gemini' || rows.some((r) => r.ai.some((a) => a.engine === e && a.state !== 'failed')));
+}
+export const aiStateOf = (row: AiRow, engine: string): keyof typeof AI_TEXT => row.ai.find((a) => a.engine.startsWith(engine))?.state ?? 'failed';
+
 type AskedSource = { questions: { question: string; google?: string; results: { engine: string; namedSelf: boolean }[] }[] } | null | undefined;
 export function askedRows(rv: AskedSource, skip: string[] = []): AskedRow[] {
   return (rv?.questions ?? [])
     .filter((q) => !skip.includes(q.question))
     .map((q) => ({
       question: q.question,
-      ai: ['Perplexity', 'ChatGPT', 'Google'].map((e) => {
+      ai: PLAN_ENGINES.map((e) => {
         const a = q.results.find((x) => x.engine.startsWith(e));
         return { engine: e === 'Google' ? 'Google AI 摘要' : e, state: a ? (a.namedSelf ? 'named' : 'not') : e === 'Google' && q.google === 'absent' ? 'absent' : 'failed' } as AskedRow['ai'][number];
       }),

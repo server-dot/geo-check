@@ -5,7 +5,7 @@
 
 import { useEffect, useState } from "react";
 import { MAX_LINE_KEYWORDS, MAX_NAMED_RIVALS, estimateUsd, type LineCandidate, type LinePlan as BasePlan } from "@/lib/line-plan-types";
-import { AI_TEXT, cleanForumTitle, forumAdvice, pagePath, rankText, fallbackPageName, pageKind, samePage, cleanPageName, uniqueLabels, RIVAL_LEGEND, RIVAL_MARK_TEXT, rivalMatrix, topHref, type RivalMark, topSplit, topTitle, type PlanForumPost, type TopHit } from "@/lib/line-plan-view";
+import { AI_TEXT, aiStateOf, planEngines, cleanForumTitle, forumAdvice, pagePath, rankText, fallbackPageName, pageKind, samePage, cleanPageName, uniqueLabels, RIVAL_LEGEND, RIVAL_MARK_TEXT, rivalMatrix, topHref, type RivalMark, topSplit, topTitle, type PlanForumPost, type TopHit } from "@/lib/line-plan-view";
 import { ForumBoard } from "./ForumTags";
 
 type Plan = BasePlan & { forumPosts?: PlanForumPost[] };
@@ -372,8 +372,8 @@ export function LinePlan({ jobId }: { jobId: string }) {
                     <th className="px-5 py-2 font-medium">關鍵字</th>
                     <th className="px-3 py-2 font-medium">Google</th>
                     <th className="px-3 py-2 font-medium">Google 排在前面的網頁</th>
-                    {["Perplexity", "ChatGPT", "Google AI"].map((e) => (
-                      <th key={e} className="px-3 py-2 font-medium">{e}</th>
+                    {planEngines([...plan.keywords, ...(plan.asked ?? [])]).map((e) => (
+                      <th key={e} className="px-3 py-2 font-medium">{e === "Google" ? "Google AI" : e}</th>
                     ))}
                   </tr>
                 </thead>
@@ -383,7 +383,7 @@ export function LinePlan({ jobId }: { jobId: string }) {
                       <td className="px-5 py-2.5 font-semibold text-ink">{k.keyword}</td>
                       <td className="px-3 py-2.5">{rankText(k.rank)}</td>
                       <td className="px-3 py-2.5 align-top text-ink2"><TopHits top={k.top} /></td>
-                      {k.ai.map((a) => (
+                      {planEngines([...plan.keywords, ...(plan.asked ?? [])]).map((e) => ({ engine: e, state: aiStateOf(k, e) })).map((a) => (
                         <td key={a.engine} className={`px-3 py-2.5 ${a.state === "named" ? "text-ok" : a.state === "not" ? "text-fail" : "text-ink3"}`}>
                           {AI_TEXT[a.state]}
                         </td>
@@ -392,7 +392,7 @@ export function LinePlan({ jobId }: { jobId: string }) {
                   ))}
                   {(plan.asked ?? []).length > 0 && (
                     <tr className="border-t border-line bg-inset">
-                      <td colSpan={6} className="px-5 py-2 text-[14px] font-semibold text-ink2">健檢時問過的題目（沒重問，所以沒有 Google 名次）</td>
+                      <td colSpan={3 + planEngines([...plan.keywords, ...(plan.asked ?? [])]).length} className="px-5 py-2 text-[14px] font-semibold text-ink2">健檢時問過的題目（沒重問，所以沒有 Google 名次）</td>
                     </tr>
                   )}
                   {(plan.asked ?? []).map((q) => (
@@ -400,7 +400,7 @@ export function LinePlan({ jobId }: { jobId: string }) {
                       <td className="px-5 py-2.5 font-semibold text-ink">{q.question}</td>
                       <td className="px-3 py-2.5 text-ink3">—</td>
                       <td className="px-3 py-2.5 text-ink3">—</td>
-                      {q.ai.map((a) => (
+                      {planEngines([...plan.keywords, ...(plan.asked ?? [])]).map((e) => ({ engine: e, state: aiStateOf(q, e) })).map((a) => (
                         <td key={a.engine} className={`px-3 py-2.5 ${a.state === "named" ? "text-ok" : a.state === "not" ? "text-fail" : "text-ink3"}`}>
                           {AI_TEXT[a.state]}
                         </td>

@@ -11,6 +11,7 @@ import { classifySource } from './geo-source-type';
 import type { KeywordStatus, LineCandidate, LinePlan, LinePlanInput, MediaRow, PageRead, PageWord, PlanTodo, RivalRow, RivalSite, Tri } from './line-plan-types';
 import { pageName } from './line-plan-types';
 import { renderedHtml } from './rendered-html';
+import { PLAN_ENGINES } from './line-plan-view';
 
 // ── 產品線作戰清單（公司內部用）────────────────────────────
 // 11-23 小積木：Relove 臉部保養成效差，工具要說清楚「要做什麼」才打得上——頁面文字、文章、站內連結、
@@ -458,7 +459,7 @@ export async function runLinePlan(origin: string, brand: string, input: LinePlan
     const page = own.length ? bestPage(own, p.words).url : undefined;
     return checkKeyword(p.keyword, origin, brand, apiKey, { page, rule: OWN_SITE_RULE }).catch(() => null);
   });
-  onStep('問三家 AI、分析回答（約 2～3 分鐘）…');
+  onStep('問四家 AI、分析回答（約 2～3 分鐘）…');
   const lineNames = [...new Set(input.picks.map((p) => p.line))];
   const okPages = [...pages, ...posts].filter((p) => p.readable);
   // 跟報告同一套分析，題目換成這次的關鍵字；輪廓資料也換成這幾條線，不然定位會被整站的其他品項帶走
@@ -491,7 +492,7 @@ export async function runLinePlan(origin: string, brand: string, input: LinePlan
       page: r?.selfPage?.url ?? (cand.length ? bestPage(cand, p.words).url : undefined) ?? p.pages[0] ?? origin,
       rank: r ? r.selfRank : 'failed',
       top: (r?.top ?? []).map(({ rank, domain, url, title, isSelf, isPlatform }) => ({ rank, domain, url, title, isSelf, isPlatform })),
-      ai: ['Perplexity', 'ChatGPT', 'Google'].map((e) => {
+      ai: PLAN_ENGINES.map((e) => {
         const a = q?.results.find((x) => x.engine.startsWith(e));
         const engine = e === 'Google' ? 'Google AI 摘要' : e;
         return { engine, state: a ? (a.namedSelf ? 'named' : 'not') : e === 'Google' && q?.google === 'absent' ? 'absent' : 'failed' };
