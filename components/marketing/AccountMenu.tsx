@@ -166,7 +166,10 @@ export default function AccountMenu() {
               </div>
               <div className="mt-3 border-t border-line pt-3 text-[13px]">
                 {me.admin ? (
-                  <div className="text-ink3">管理員，不限次數</div>
+                  <>
+                    <div className="text-ink3">管理員，不限次數</div>
+                    <a role="menuitem" href="/leads" className="plain-link -mx-2 mt-1 block rounded-lg px-2 py-1.5 font-semibold hover:bg-black/[.04]">誰想聯絡我們 →</a>
+                  </>
                 ) : (
                   (["geo", "seo"] as const).map((k) => (
                     <div key={k} className="flex justify-between py-0.5">
@@ -236,7 +239,7 @@ export default function AccountMenu() {
               </button>
               <h2 id="login-title" className="text-[20px] font-bold">{modalHint || "登入積木 GEO 健檢"}</h2>
               <p className="mt-2 text-[14px] leading-relaxed text-ink3">
-                登入後每天 GEO、SEO 健檢各免費一次。只會取得你的 Google 名稱和信箱，用來記錄使用次數。
+                登入後每天 GEO、SEO 健檢各免費一次。只會取得你的 Google 名稱和信箱，用來記錄使用次數；你按「聯絡積木行銷」時，我們會知道是你。
               </p>
               {me && !me.loginAvailable ? (
                 <p className="mt-5 rounded-lg bg-black/[.04] p-3 text-[13.5px]">登入功能還沒設定好，請稍後再試。</p>

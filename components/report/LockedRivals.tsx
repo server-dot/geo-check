@@ -1,5 +1,6 @@
+import { ContactButton } from "./ContactButton";
+
 // 私人帳號看到的競爭對手分析：只講裡面有什麼，導去官網聯絡表單（資料後端就沒送，見 lib/report-lock.ts）
-export const STACK_FORM_URL = "https://stack.com.tw/%e8%81%af%e7%b5%a1%e6%88%91%e5%80%91/#form";
 const ITEMS = ["市場定位圖", "價位與主打比較", "四家 AI 怎麼比較你們"];
 // 背景示意點：不是真的資料，所以不放任何名字
 const DOTS = [[16, 30], [27, 66], [38, 22], [64, 70], [74, 34], [86, 58]];
@@ -24,9 +25,7 @@ export function LockedRivals() {
             <li key={t} className="rounded-full border border-line bg-card px-3 py-1 text-[14px] font-semibold text-ink2">{t}</li>
           ))}
         </ul>
-        <a href={STACK_FORM_URL} target="_blank" rel="noopener" className="btn-lime mt-7" style={{ fontSize: 17, padding: "14px 28px" }}>
-          聯絡積木行銷 ↗
-        </a>
+        <ContactButton source="rivals" className="mt-7" style={{ fontSize: 17, padding: "14px 28px" }} />
       </div>
     </div>
   );

@@ -104,7 +104,7 @@ function Result({ r, locked }: { r: KeywordRank; locked?: boolean }) {
 
       {locked && (
         <div className="mt-4">
-          <LockStrip label="原因與建議" text={`${r.selfRank ? "怎麼再往前排" : "為什麼排不上"}、該改哪一頁或另寫一篇`} />
+          <LockStrip source="keywords" label="原因與建議" text={`${r.selfRank ? "怎麼再往前排" : "為什麼排不上"}、該改哪一頁或另寫一篇`} />
         </div>
       )}
       {!locked && main && (

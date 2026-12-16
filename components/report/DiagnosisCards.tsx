@@ -301,7 +301,7 @@ export function DiagnosisCards({ d, rec, locked }: { d: Diagnosis; rec: Recommen
 
           {locked && (
             <div className="mt-4">
-              <LockStrip label="細節與建議" text="AI 為什麼推別人、你該改哪一頁、補什麼內容" />
+              <LockStrip source="why" label="細節與建議" text="AI 為什麼推別人、你該改哪一頁、補什麼內容" />
             </div>
           )}
           {shortTodo && !locked && (

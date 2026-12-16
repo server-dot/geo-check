@@ -206,7 +206,7 @@ export function SeoDetails({ s, onSchema }: { s: SeoReportState; onSchema?: () =
   const locked = allIssues(r).filter((i) => !i.fix).length;
   return (
     <div className="space-y-5">
-      {locked > 0 && <LockStrip label="建議做法" text={`這 ${locked} 個問題該怎麼改`} />}
+      {locked > 0 && <LockStrip source="seofix" label="建議做法" text={`這 ${locked} 個問題該怎麼改`} />}
       {r.categories.map((c) => {
         const issues = [...c.issues].sort((a, b) => ORDER.indexOf(a.priority) - ORDER.indexOf(b.priority));
         const ct = tone(c.score);

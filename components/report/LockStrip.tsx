@@ -1,7 +1,8 @@
-import { STACK_FORM_URL } from "./LockedRivals";
+import type { ContactSource } from "@/lib/contact-sources";
+import { ContactButton } from "./ContactButton";
 
 // 私人帳號上鎖的一條：問題免費看，怎麼改來找我們（12-16）
-export function LockStrip({ label, text }: { label: string; text: string }) {
+export function LockStrip({ label, text, source }: { label: string; text: string; source: ContactSource }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-lime/60 bg-lime/[.08] px-4 py-3">
       <div className="flex items-center gap-3">
@@ -14,9 +15,7 @@ export function LockStrip({ label, text }: { label: string; text: string }) {
           <p className="text-[16px] font-bold text-ink">{text}</p>
         </div>
       </div>
-      <a href={STACK_FORM_URL} target="_blank" rel="noopener" className="btn-lime" style={{ fontSize: 15, padding: "10px 18px" }}>
-        聯絡積木行銷 ↗
-      </a>
+      <ContactButton source={source} style={{ fontSize: 15, padding: "10px 18px" }} />
     </div>
   );
 }
