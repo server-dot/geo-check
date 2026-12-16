@@ -261,7 +261,7 @@ export function LinePlan({ jobId }: { jobId: string }) {
   return (
     <div className="space-y-5">
       {err && <p className="rounded-lg border border-fail/30 bg-fail/5 px-4 py-3 text-[15px] text-fail">✗ {err}</p>}
-      {busy === "run" && <p className="rounded-lg border border-line bg-card px-4 py-3 text-[16px] text-ink">{step || "開始…"}（約 5～10 分鐘，可以先看別頁）</p>}
+      {busy === "run" && <p className="rounded-lg border border-line bg-card px-4 py-3 text-[16px] text-ink">{step || "開始…"}（約 10～30 分鐘，可以先看別頁）</p>}
 
       {busy !== "run" && busy !== "load" && !lines && !plan && (
         <div className="space-y-3">

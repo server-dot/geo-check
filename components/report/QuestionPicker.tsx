@@ -103,8 +103,17 @@ export function QuestionPicker<R>({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ jobId, questions: picked }),
       });
-      const data = await res.json();
+      let data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "問 AI 失敗");
+      // 伺服器在背景問，每 4 秒看好了沒；偶爾一次連不上不算失敗，連續 5 次才算
+      for (let miss = 0; !data.recommendVisibility; ) {
+        await new Promise((r) => setTimeout(r, 4000));
+        const g = await fetch(`/api/geo/recommend?jobId=${encodeURIComponent(jobId!)}`).catch(() => null);
+        const d = await g?.json().catch(() => null);
+        if (d?.error) throw new Error(d.error);
+        if (d) [data, miss] = [d, 0];
+        else if (++miss >= 5) throw new Error("連線中斷，結果會存進報告，過幾分鐘重新整理就看得到");
+      }
       track("recommend_ask", {
         questions: picked.length,
         ai: picked.filter((q) => ai.includes(q)).length,
@@ -206,7 +215,7 @@ export function QuestionPicker<R>({
 
       <div className="mt-6 flex flex-wrap items-center gap-3 border-t border-line pt-4">
         <button type="button" onClick={submit} disabled={busy || picked.length === 0} className="rounded-lg bg-ink px-5 py-2.5 text-[15px] font-semibold text-paper disabled:opacity-50">
-          {busy ? (admin ? step || "開始…" : "問 AI 中，約 1～2 分鐘…") : `問 AI（已勾 ${picked.length}/${max}）${admin ? `・約 US$${(picked.length * 0.12).toFixed(1)}` : ""}`}
+          {busy ? (admin ? step || "開始…" : "問 AI 中，約 5～10 分鐘，可以先關掉，晚點回來看…") : `問 AI（已勾 ${picked.length}/${max}）${admin ? `・約 US$${(picked.length * 0.12).toFixed(1)}` : ""}`}
         </button>
         {onCancel && (
           <button type="button" onClick={onCancel} disabled={busy} className="text-[15px] text-ink3">

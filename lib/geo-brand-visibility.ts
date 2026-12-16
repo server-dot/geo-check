@@ -87,6 +87,7 @@ interface WebTarget {
   extra?: Record<string, unknown>;
   rawPrompt?: boolean; // 用客人會打的原句問
 }
+const BRIGHTDATA_BASE = 'https://api.brightdata.com/datasets/v3';
 const WEB_TARGETS: Record<string, WebTarget> = {
   ChatGPT: { label: 'ChatGPT（網頁版）', dataset: 'gd_m7aof0k82r803d5bjm', url: 'https://chatgpt.com/', extra: { web_search: true }, rawPrompt: true },
   Gemini: { label: 'Gemini（網頁版）', dataset: 'gd_mbz66arm2mf9cu856y', url: 'https://gemini.google.com/' },
@@ -156,14 +157,15 @@ function parseRows(text: string): WebRow[] {
   }
 }
 
-// null＝沒設金鑰或抓取失敗
-async function askWeb(t: WebTarget, prompt: string, domain: string): Promise<VisibilityAnswer | null> {
-  const key = process.env.BRIGHTDATA_API_KEY;
-  if (!key) return null;
-  const headers = { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' };
-  const base = 'https://api.brightdata.com/datasets/v3';
+// 12-16 實測單題：ChatGPT 最久 5 分半回來；Gemini 回得來的都在 3 分半內，其他卡 20 分鐘以上都沒好，乾等沒用。
+// 所以 WEB_RETRY_MS 還沒回來就同一題再送一次，兩次誰先好用誰；到 WEB_WAIT_MS 都沒有就改問 API。
+const WEB_RETRY_MS = 5 * 60_000;
+const WEB_WAIT_MS = 10 * 60_000;
+
+// 送出一題：{ text }＝1 分鐘內就好了；{ id }＝還在跑，要再來問；null＝這次失敗
+async function submitWeb(t: WebTarget, prompt: string, headers: Record<string, string>): Promise<{ text?: string; id?: string } | null> {
   try {
-    let res = await paidFetch(`${base}/scrape?dataset_id=${t.dataset}&include_errors=true`, {
+    const res = await paidFetch(`${BRIGHTDATA_BASE}/scrape?dataset_id=${t.dataset}&include_errors=true`, {
       method: 'POST',
       headers,
       body: JSON.stringify({
@@ -173,21 +175,57 @@ async function askWeb(t: WebTarget, prompt: string, domain: string): Promise<Vis
       }),
       signal: AbortSignal.timeout(120_000),
     });
-    // 超過 1 分鐘還沒好會回 202＋編號，改成每 8 秒問一次，最多等 4 分鐘
-    if (res.status === 202) {
-      const id = ((await res.json()) as { snapshot_id?: string }).snapshot_id;
-      if (!id) return null;
-      const until = Date.now() + 240_000;
-      do {
-        await new Promise((r) => setTimeout(r, 8000));
-        res = await paidFetch(`${base}/snapshot/${id}?format=json`, { headers, signal: AbortSignal.timeout(60_000) });
-      } while (res.status === 202 && Date.now() < until);
+    const text = await res.text();
+    if (res.status === 200) return { text };
+    if (res.status === 202) return { id: (JSON.parse(text) as { snapshot_id?: string }).snapshot_id };
+    console.error(`[${t.label}] ${res.status} ${text.slice(0, 200)}`);
+  } catch (e) {
+    console.error(`[${t.label}]`, e instanceof Error ? e.message : e);
+  }
+  return null;
+}
+
+async function fetchWebText(t: WebTarget, prompt: string, headers: Record<string, string>): Promise<string | null> {
+  const start = Date.now();
+  const ids: string[] = [];
+  const submit = async () => {
+    const got = await submitWeb(t, prompt, headers);
+    if (got?.id) ids.push(got.id);
+    return got?.text;
+  };
+  const first = await submit();
+  if (first) return first;
+  let retried = false;
+  while (Date.now() - start < WEB_WAIT_MS) {
+    if (!retried && (!ids.length || Date.now() - start > WEB_RETRY_MS)) {
+      retried = true;
+      const again = await submit();
+      if (again) return again;
     }
-    if (res.status !== 200) {
-      console.error(`[${t.label}] ${res.status} ${(await res.text()).slice(0, 200)}`);
-      return null;
+    if (!ids.length) return null; // 兩次都送不出去或都失敗
+    await new Promise((r) => setTimeout(r, 8000));
+    for (const id of [...ids]) {
+      // 偶爾一次連不上就下一輪再問
+      const res = await paidFetch(`${BRIGHTDATA_BASE}/snapshot/${id}?format=json`, { headers, signal: AbortSignal.timeout(60_000) }).catch(() => null);
+      if (res?.status === 200) {
+        const text = await res.text();
+        if (parseRows(text).some((r) => r.answer_text_markdown || r.answer_text)) return text;
+        ids.splice(ids.indexOf(id), 1); // 跑完但沒有回答
+      } else if (res && res.status !== 202 && res.status < 500 && res.status !== 429) ids.splice(ids.indexOf(id), 1);
     }
-    const r = parseRows(await res.text())[0];
+  }
+  console.error(`[${t.label}] 等了 ${WEB_WAIT_MS / 60_000} 分鐘沒回來，改問 API`);
+  return null;
+}
+
+// null＝沒設金鑰、抓取失敗或等太久
+async function askWeb(t: WebTarget, prompt: string, domain: string): Promise<VisibilityAnswer | null> {
+  const key = process.env.BRIGHTDATA_API_KEY;
+  if (!key) return null;
+  try {
+    const text = await fetchWebText(t, prompt, { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' });
+    if (!text) return null;
+    const r = parseRows(text)[0];
     const answer = cleanWebMarkdown(r?.answer_text_markdown || r?.answer_text || '');
     if (!answer) return null;
     const seen = new Set<string>(); // Gemini 同一頁引用幾句就列幾次；它的正文沒有 [n]，合併不影響編號
@@ -342,15 +380,17 @@ export async function runVisibilityQueries(
   query: string,
   origin: string,
   maxTokens = 500,
-  webPrompt = query, // ChatGPT 網頁版照客人會打的原句問，不加「請附上來源」那串
+  // 有給才問 ChatGPT、Gemini 網頁版（客人會打的原句，不加「請附上來源」那串）。只有推薦題用：網頁版要等 1～10 分鐘，
+  // 12-16 實測健檢、AI 比較也用的話要 6 分半，所以那些照舊走 API
+  webPrompt?: string,
 ): Promise<VisibilityAnswer[] | null> {
   const apiKey = process.env.OPENROUTER_API_KEY;
   if (!apiKey) return null;
   const domain = hostnameOf(origin);
   const results = await Promise.all(
     ENGINES.map(async (e) => {
-      const web = WEB_TARGETS[e.engine.split('（')[0]];
-      const got = web && (await askWeb(web, web.rawPrompt ? webPrompt : query, domain));
+      const web = webPrompt ? WEB_TARGETS[e.engine.split('（')[0]] : undefined;
+      const got = web && (await askWeb(web, web.rawPrompt ? webPrompt! : query, domain));
       return got ? { ...got, query } : runOne(e, query, domain, apiKey, maxTokens);
     }),
   );
