@@ -239,7 +239,7 @@ export default function AccountMenu() {
               </button>
               <h2 id="login-title" className="text-[20px] font-bold">{modalHint || "登入積木 GEO 健檢"}</h2>
               <p className="mt-2 text-[14px] leading-relaxed text-ink3">
-                登入後每天 GEO、SEO 健檢各免費一次。只會取得你的 Google 名稱和信箱，用來記錄使用次數；你按「聯絡積木行銷」時，我們會知道是你。
+                登入後每天 GEO、SEO 健檢各免費一次。只會取得你的 Google 名稱和信箱，用來記錄使用次數；你按「聯絡積木行銷」時，我們會知道是你。<a href="/privacy" target="_blank" className="underline">隱私權說明</a>
               </p>
               {me && !me.loginAvailable ? (
                 <p className="mt-5 rounded-lg bg-black/[.04] p-3 text-[13.5px]">登入功能還沒設定好，請稍後再試。</p>

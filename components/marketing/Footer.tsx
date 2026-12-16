@@ -37,6 +37,9 @@ export default function Footer() {
               <a href="https://stack.com.tw/%e8%81%af%e7%b5%a1%e6%88%91%e5%80%91/#form" className="footer-link">
                 預約諮詢
               </a>
+              <Link href="/privacy" className="footer-link">
+                隱私權說明
+              </Link>
             </div>
           </div>
           <div>
