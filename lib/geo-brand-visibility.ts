@@ -72,6 +72,141 @@ const ENGINES: { engine: string; model: string; extra?: Record<string, unknown>;
 ];
 const REASONING_TOKENS = 6000;
 
+// ── ChatGPT、Gemini 網頁版（12-16 起優先用，上面的 API 那兩條變成備援）──
+// Bright Data 從台灣打開 chatgpt.com 問，一次約 US$0.0015（API 一題約 US$0.042）。12-16 拿 Relove 5 題跟
+// 瀏覽器實問的 30 個品牌比：API 兩輪各中 10、7 個，網頁版抓取中 9 個，準度差不多，換它是因為便宜。
+// 同題問 3 次做過，小積木說問一次就好。沒設 BRIGHTDATA_API_KEY 或抓取失敗才退回 API。
+//
+// Gemini 同一天也換（API 一題 US$0.041，是四家最貴）。只問原句時 5 題有 3 題沒附來源（它憑記憶答），
+// 加「請附上來源網址」後 5 題都有 5～17 筆台灣來源，所以 Gemini 用加了那句的問法；ChatGPT 原句就有來源，用原句。
+// Perplexity 沒換：Bright Data 停用它的抓取器，API 一題也才 US$0.006。
+interface WebTarget {
+  label: string;
+  dataset: string;
+  url: string;
+  extra?: Record<string, unknown>;
+  rawPrompt?: boolean; // 用客人會打的原句問
+}
+const WEB_TARGETS: Record<string, WebTarget> = {
+  ChatGPT: { label: 'ChatGPT（網頁版）', dataset: 'gd_m7aof0k82r803d5bjm', url: 'https://chatgpt.com/', extra: { web_search: true }, rawPrompt: true },
+  Gemini: { label: 'Gemini（網頁版）', dataset: 'gd_mbz66arm2mf9cu856y', url: 'https://gemini.google.com/' },
+};
+
+interface WebRow {
+  answer_text_markdown?: string | null;
+  answer_text?: string | null;
+  citations?: { url?: string; title?: string; position?: number }[] | null;
+  links_attached?: { url?: string; text?: string }[] | null; // Gemini 正文裡的連結，有些沒列在 citations
+}
+
+// 表格的一格裡有換行時，一列會被拆成好多行，畫面就認不出是表格：接回同一行
+function joinTableRows(s: string): string {
+  const out: string[] = [];
+  let row = '';
+  for (const line of s.split('\n')) {
+    if (row) row += ` ${line.trim()}`;
+    else if (/^\s*\|/.test(line)) row = line.trim();
+    else {
+      out.push(line);
+      continue;
+    }
+    if (row.length > 1 && /\|\s*$/.test(row) && cells(row) >= headCells(out, row)) {
+      out.push(row.replace(/\s+/g, ' '));
+      row = '';
+    }
+  }
+  if (row) out.push(row);
+  return out.join('\n');
+}
+const cells = (row: string) => row.split('|').length;
+// 這張表上一列有幾格；第一列就看它自己
+const headCells = (out: string[], row: string) => (out.at(-1)?.startsWith('|') ? cells(out.at(-1)!) : Math.min(cells(row), 3));
+
+// 標題底線和 # 標題改粗體、拿掉跳脫字元，「[1, 2]」拆成「[1][2]」（報告和「引用指到你」都認這種寫法）
+function cleanWebMarkdown(s: string): string {
+  return joinTableRows(s)
+    .replace(/\\([\\`*_{}[\]()#+\-.!~>|])/g, '$1')
+    .replace(/^(\S.*)\n(?:-{3,}|={3,})[ \t]*$/gm, '**$1**')
+    .replace(/\[(\d+(?:\s*,\s*\d+)+)\]/g, (_, n: string) => n.split(',').map((x) => `[${x.trim()}]`).join(''))
+    .replace(/^#{1,6}[ \t]+(.+?)[ \t]*$/gm, (_, t: string) => `**${t.replace(/\*\*/g, '')}**`)
+    .replace(/^([ \t]*)\*[ \t]+/gm, '$1- ')
+    .replace(/[ \t]+$/gm, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+// ChatGPT 會在引用網址後面加 utm_source=chatgpt.com、Gemini 會加「#:~:text=引用的那句」，拿掉才跟別家引用的同一頁對得起來
+function cleanCitedUrl(url: string): string {
+  return url.replace(/#?:~:text=.*$/, '').replace(/([?&])utm_source=chatgpt\.com(&|(?=#)|$)/, (_, a: string, b: string) => (b === '&' ? a : ''));
+}
+
+// 回應有時是 JSON 陣列、有時一行一筆
+function parseRows(text: string): WebRow[] {
+  try {
+    const j = JSON.parse(text) as WebRow | WebRow[];
+    return Array.isArray(j) ? j : [j];
+  } catch {
+    return text.split('\n').flatMap((l) => {
+      try {
+        return l.trim() ? [JSON.parse(l) as WebRow] : [];
+      } catch {
+        return [];
+      }
+    });
+  }
+}
+
+// null＝沒設金鑰或抓取失敗
+async function askWeb(t: WebTarget, prompt: string, domain: string): Promise<VisibilityAnswer | null> {
+  const key = process.env.BRIGHTDATA_API_KEY;
+  if (!key) return null;
+  const headers = { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' };
+  const base = 'https://api.brightdata.com/datasets/v3';
+  try {
+    let res = await paidFetch(`${base}/scrape?dataset_id=${t.dataset}&include_errors=true`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        input: [{ url: t.url, prompt, country: 'TW', index: 1, ...t.extra }],
+        // 不要整頁 HTML（一筆 1MB 多）
+        custom_output_fields: ['answer_text_markdown', 'answer_text', 'citations', 'links_attached', 'index'],
+      }),
+      signal: AbortSignal.timeout(120_000),
+    });
+    // 超過 1 分鐘還沒好會回 202＋編號，改成每 8 秒問一次，最多等 4 分鐘
+    if (res.status === 202) {
+      const id = ((await res.json()) as { snapshot_id?: string }).snapshot_id;
+      if (!id) return null;
+      const until = Date.now() + 240_000;
+      do {
+        await new Promise((r) => setTimeout(r, 8000));
+        res = await paidFetch(`${base}/snapshot/${id}?format=json`, { headers, signal: AbortSignal.timeout(60_000) });
+      } while (res.status === 202 && Date.now() < until);
+    }
+    if (res.status !== 200) {
+      console.error(`[${t.label}] ${res.status} ${(await res.text()).slice(0, 200)}`);
+      return null;
+    }
+    const r = parseRows(await res.text())[0];
+    const answer = cleanWebMarkdown(r?.answer_text_markdown || r?.answer_text || '');
+    if (!answer) return null;
+    const seen = new Set<string>(); // Gemini 同一頁引用幾句就列幾次；它的正文沒有 [n]，合併不影響編號
+    const citations = [...(r.citations ?? [])]
+      .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
+      .concat(t.rawPrompt ? [] : (r.links_attached ?? []).map((l) => ({ url: l.url, title: l.text })))
+      .filter((c) => c.url)
+      .map((c) => {
+        const url = cleanCitedUrl(c.url!);
+        return { url, title: c.title || url, isSelf: isSameSite(hostnameOf(url), domain) };
+      })
+      .filter((c) => t.rawPrompt || (!seen.has(c.url) && !!seen.add(c.url)));
+    return { engine: t.label, query: prompt, answer, citedSelf: citations.some((c) => c.isSelf), citations };
+  } catch (e) {
+    console.error(`[${t.label}]`, e instanceof Error ? e.message : e);
+    return null;
+  }
+}
+
 // 題目沒寫「台灣」時，引擎的搜尋會抓進簡中、日本網站（2026-09-23 實測 Perplexity 引到
 // persol-group.co.jp、genee.jp）。system prompt 跟 web_search_options.user_location 對 Perplexity
 // 的搜尋都沒效——它只拿使用者訊息去搜——所以直接接在題目後面。報告上顯示的題目不含這句。
@@ -207,11 +342,18 @@ export async function runVisibilityQueries(
   query: string,
   origin: string,
   maxTokens = 500,
+  webPrompt = query, // ChatGPT 網頁版照客人會打的原句問，不加「請附上來源」那串
 ): Promise<VisibilityAnswer[] | null> {
   const apiKey = process.env.OPENROUTER_API_KEY;
   if (!apiKey) return null;
   const domain = hostnameOf(origin);
-  const results = await Promise.all(ENGINES.map((e) => runOne(e, query, domain, apiKey, maxTokens)));
+  const results = await Promise.all(
+    ENGINES.map(async (e) => {
+      const web = WEB_TARGETS[e.engine.split('（')[0]];
+      const got = web && (await askWeb(web, web.rawPrompt ? webPrompt : query, domain));
+      return got ? { ...got, query } : runOne(e, query, domain, apiKey, maxTokens);
+    }),
+  );
   return results.filter((r): r is VisibilityAnswer => r !== null);
 }
 

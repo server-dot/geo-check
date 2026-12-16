@@ -862,7 +862,7 @@ export async function runRecommendVisibility(
   // 2026-11-12 拿掉「換個說法」：使用者已經自己勾了 3 題，每題再多問一個換句版本等於花兩倍錢，
   // 小積木覺得沒用。只問勾的原句。（paraphraseQuestions 先留著不刪，舊紀錄的 altQuestion 畫面照常顯示）
   // 問到品牌本身的題（「Relove 凝露好用嗎」）不要叫它推薦幾個，照原題問
-  const ask = (q: string) => runVisibilityQueries(byQuestion.get(q)?.aboutBrand ? `${q} 請附上來源網址。` : `${q} 請具體推薦幾個，並附上來源網址。`, origin, 1800);
+  const ask = (q: string) => runVisibilityQueries(byQuestion.get(q)?.aboutBrand ? `${q} 請附上來源網址。` : `${q} 請具體推薦幾個，並附上來源網址。`, origin, 1800, q);
   const askOne = async (question: string) => {
       // Google 用原題直接搜（一般人就是這樣打進 Google 的），不加「請附來源網址」那串
       const [answers, google] = await Promise.all([ask(question), fetchGoogleAio(question, origin)]);
