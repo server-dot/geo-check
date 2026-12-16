@@ -10,6 +10,7 @@ const mark = (n: number) => (n >= 80 ? '✓' : n >= 60 ? '!' : '✗');
 const TAG: Record<SeoIssue['priority'], string> = { 緊急: 'p1', 高: 'p2', 中: 'p3', 低: 'p4' };
 // 待辦一行：建議做法的第一句；太短（「只保留一個」）就前面補問題標題
 const todo = (i: SeoIssue) => {
+  if (!i.fix) return i.title; // 私人帳號：建議上鎖（lib/report-lock.ts）
   const f = i.fix.split('。')[0].replace(/[；;].*$/, '');
   return f.length < 12 ? `${i.title}：${f}` : f;
 };
@@ -28,7 +29,7 @@ export function buildSeoHtml(r: SeoReport, brand = ''): string {
   const issues = allIssues(r);
   const top = issues.slice(0, 5);
   const quick = issues.filter((i) => i.quick).slice(0, 5);
-  const card = (i: SeoIssue) => `<div class="iss"><p class="it"><b>${esc(i.title)}</b><span class="tag ${TAG[i.priority]}">優先度：${i.priority}</span></p><p class="d">${esc(i.detail)}</p><p class="fix"><b>建議做法</b>${esc(i.fix)}</p></div>`;
+  const card = (i: SeoIssue) => `<div class="iss"><p class="it"><b>${esc(i.title)}</b><span class="tag ${TAG[i.priority]}">優先度：${i.priority}</span></p><p class="d">${esc(i.detail)}</p>${i.fix ? `<p class="fix"><b>建議做法</b>${esc(i.fix)}</p>` : ''}</div>`;
   const cats = r.categories
     .map((c, k) => {
       const issues = [...c.issues].sort((a, b) => PRIORITY_ORDER.indexOf(a.priority) - PRIORITY_ORDER.indexOf(b.priority));

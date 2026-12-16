@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { ACCESS_ERROR, loadOwnReport } from '@/lib/report-access';
 import { isAdmin } from '@/lib/auth';
+import { lockSeoReport } from '@/lib/report-lock';
 import { getSeoRun, seoRunning, startSeoReport } from '@/lib/seo-report-runner';
 import { buildSeoHtml } from '@/lib/seo-report-html';
 import { overallScore } from '@/lib/seo-report';
@@ -16,7 +17,8 @@ export async function GET(req: NextRequest) {
   const r = await loadOwnReport(req, jobId);
   if (typeof r === 'string') return NextResponse.json({ error: ACCESS_ERROR[r][1] }, { status: ACCESS_ERROR[r][0] });
   const run = getSeoRun(r.user.email, jobId);
-  const report = run?.report ?? r.data.seoReport ?? null;
+  const full = run?.report ?? r.data.seoReport ?? null;
+  const report = full && lockSeoReport(full, r.user.email);
   if (req.nextUrl.searchParams.get('format') === 'html') {
     if (!report) return NextResponse.json({ error: '還沒有 SEO 報告' }, { status: 404 });
     const name = `${hostnameOf(report.origin)}_SEO健檢報告_${report.checkedAt.slice(0, 10)}.html`;

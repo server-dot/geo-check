@@ -257,7 +257,7 @@ export function buildReportMarkdown(job: AuditJob): string {
       out.push(`- 現況：${esc(c.advice)}`);
       if (c.impact) out.push(`- 影響：${esc(c.impact)}`);
       if (c.evidence) out.push(`- 量到的值：${esc(c.evidence)}`);
-      if (c.technical) out.push(`- 技術細節：${esc(c.technical)}`);
+      if (c.technical && !locked) out.push(`- 技術細節：${esc(c.technical)}`);
       if (c.details && c.details.length > 0) {
         out.push(`- 有問題的頁面（共 ${c.details.length} 頁，列前 10 筆）：`);
         for (const d of c.details.slice(0, 10)) out.push(`  - ${d.url}：${esc(d.note)}`);

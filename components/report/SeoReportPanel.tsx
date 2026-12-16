@@ -7,6 +7,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { SeoIssue, SeoReport } from "@/lib/seo-report";
 import { Card, GoLink } from "./OverviewBoard";
+import { LockStrip } from "./LockStrip";
 
 export type Report = SeoReport & { overall: number };
 // 12-10 小積木：SEO 跟 GEO 是兩份報告、不合併，但風格要一致 → 卡片、燈號、標籤都用 GEO 總覽那套。
@@ -30,6 +31,7 @@ function PriorityTag({ p }: { p: SeoIssue["priority"] }) {
   return <span className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[13px] font-semibold ${TAG[p]}`}>{p}</span>;
 }
 const todo = (i: SeoIssue) => {
+  if (!i.fix) return i.title; // 私人帳號：建議上鎖
   const f = i.fix.split("。")[0].replace(/[；;].*$/, "");
   return f.length < 12 ? `${i.title}：${f}` : f;
 };
@@ -201,8 +203,10 @@ export function SeoOverview({ s, admin, jobId, onGo }: { s: SeoReportState; admi
 export function SeoDetails({ s, onSchema }: { s: SeoReportState; onSchema?: () => void }) {
   const r = s.report;
   if (!r) return <Pending s={s} />;
+  const locked = allIssues(r).filter((i) => !i.fix).length;
   return (
     <div className="space-y-5">
+      {locked > 0 && <LockStrip label="建議做法" text={`這 ${locked} 個問題該怎麼改`} />}
       {r.categories.map((c) => {
         const issues = [...c.issues].sort((a, b) => ORDER.indexOf(a.priority) - ORDER.indexOf(b.priority));
         const ct = tone(c.score);
@@ -223,10 +227,12 @@ export function SeoDetails({ s, onSchema }: { s: SeoReportState; onSchema?: () =
                   <PriorityTag p={i.priority} />
                 </p>
                 <p className="mt-1 text-ink2">{i.detail}</p>
-                <p className="mt-2 rounded-lg bg-paper px-4 py-2.5 text-ink">
-                  <b className="mr-2 text-goldInk">建議做法</b>
-                  {i.fix}
-                </p>
+                {i.fix && (
+                  <p className="mt-2 rounded-lg bg-paper px-4 py-2.5 text-ink">
+                    <b className="mr-2 text-goldInk">建議做法</b>
+                    {i.fix}
+                  </p>
+                )}
               </div>
             ))}
             {c.good.length > 0 && (

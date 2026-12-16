@@ -9,7 +9,7 @@
 
 import type { ReactNode } from "react";
 import { type Diagnosis } from "@/lib/geo-diagnosis";
-import { STACK_FORM_URL } from "./LockedRivals";
+import { LockStrip } from "./LockStrip";
 import { shortEngine, type BrandTable, type RecommendLike } from "./ReportOverview";
 
 type Answer = { engine: string; answer?: string };
@@ -300,20 +300,8 @@ export function DiagnosisCards({ d, rec, locked }: { d: Diagnosis; rec: Recommen
           </div>
 
           {locked && (
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-lime/60 bg-lime/[.08] px-4 py-3">
-              <div className="flex items-center gap-3">
-                <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-[var(--goldInk)]">
-                  <rect x="4" y="11" width="16" height="10" rx="2" />
-                  <path d="M8 11V7a4 4 0 0 1 8 0v4" />
-                </svg>
-                <div>
-                  <p className="text-[14px] font-semibold text-[var(--goldInk)]">細節與建議</p>
-                  <p className="text-[16px] font-bold text-ink">AI 為什麼推別人、你該改哪一頁、補什麼內容</p>
-                </div>
-              </div>
-              <a href={STACK_FORM_URL} target="_blank" rel="noopener" className="btn-lime" style={{ fontSize: 15, padding: "10px 18px" }}>
-                聯絡積木行銷 ↗
-              </a>
+            <div className="mt-4">
+              <LockStrip label="細節與建議" text="AI 為什麼推別人、你該改哪一頁、補什麼內容" />
             </div>
           )}
           {shortTodo && !locked && (

@@ -4,6 +4,7 @@ import { getAuditJob, updateAuditJob, type AuditJob } from '@/lib/geo-audit-jobs
 import { checkKeyword, guessBrand, MAX_KEYWORDS, suggestKeywords } from '@/lib/seo-keyword-rank';
 import { LIMITS, clientIp, hoursLeft, takeDaily } from '@/lib/rate-limit';
 import { getSessionUser, isAdmin } from '@/lib/auth';
+import { lockKeywords } from '@/lib/report-lock';
 
 // SEO 健檢：使用者填 ≤3 個關鍵字 → 查台灣 Google 排名、前 10 名，拿你最接近的頁跟前 3 名同業比，寫出要補什麼。
 // 流程照 /api/geo/recommend：剛跑完的用記憶體裡的 job，從檢測紀錄打開的用存檔，結果存回去。
@@ -79,7 +80,7 @@ export async function POST(req: NextRequest) {
 
   const origin = new URL(data.url).origin;
   const brand = await guessBrand(origin);
-  const results = await Promise.all(keywords.map((k) => checkKeyword(k, origin, brand, apiKey).catch(() => null)));
+  const results = await Promise.all(keywords.map((k) => checkKeyword(k, origin, brand, apiKey, { rankOnly: !isAdmin(user.email) }).catch(() => null)));
   const seoKeywords = results.filter((r): r is NonNullable<typeof r> => !!r);
   if (seoKeywords.length === 0) return NextResponse.json({ error: '查 Google 的時候出錯了，請稍後再試。' }, { status: 502 });
 
@@ -95,5 +96,5 @@ export async function POST(req: NextRequest) {
       data: { ...(history.data as object), seoKeywords },
     });
   }
-  return NextResponse.json({ ok: true, seoKeywords, failed: keywords.filter((k) => !seoKeywords.some((r) => r.keyword === k)) });
+  return NextResponse.json({ ok: true, seoKeywords: lockKeywords(seoKeywords, user.email), failed: keywords.filter((k) => !seoKeywords.some((r) => r.keyword === k)) });
 }

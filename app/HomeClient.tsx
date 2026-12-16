@@ -84,7 +84,7 @@ const HOME_CHECKS = [
   { name: "誰跟你搶客人", why: "AI 推過的業者各站在哪個市場位置，跟你差在哪" },
   { name: "AI 參考了哪些網站、網友在問什麼", why: "引用的網頁分類整理；Dcard、PTT、Threads 等論壇的相關問題附連結" },
   { name: "網站總體健檢", why: "回答客人的 AI 有沒有被擋、llms.txt、無障礙（WCAG）" },
-  { name: "SEO 健檢", why: `Google 關鍵字排名與可以補的內容，加上 ${DEEP_AUDIT_KEYS.length} 項多頁深度健檢` },
+  { name: "SEO 健檢", why: `Google 關鍵字排名和第一頁有誰，加上 ${DEEP_AUDIT_KEYS.length} 項多頁深度健檢` },
 ];
 
 const HOME_STEPS = [
@@ -2409,7 +2409,7 @@ export default function HomeClient({
             )}
             {reportKind === "seo" && (
               <DashSection id="seo-keywords" title="關鍵字排名" desc="客人搜這些字時，你在 Google 第幾名">
-                <SeoKeywords jobId={reportJobId} initial={status?.seoKeywords} onDone={(r) => setStatus((s) => (s ? { ...s, seoKeywords: r } : s))} />
+                <SeoKeywords locked={!me?.admin} jobId={reportJobId} initial={status?.seoKeywords} onDone={(r) => setStatus((s) => (s ? { ...s, seoKeywords: r } : s))} />
               </DashSection>
             )}
             {reportKind === "seo" && status?.audit && status.schemaCards && (
@@ -2418,7 +2418,7 @@ export default function HomeClient({
               </DashSection>
             )}
             {reportKind === "seo" && (status?.audit || seoReport.report) && (
-              <DashSection id="audit" title="深度健檢明細" desc="每一類做得好的地方、需要改善的問題，附原文和建議做法">
+              <DashSection id="audit" title="深度健檢明細" desc={`每一類做得好的地方、需要改善的問題，附原文${me?.admin ? "和建議做法" : ""}`}>
                 {/* 12-03 改成新報告；舊的健檢（沒有新報告、也還沒產生）才顯示原本 23 項 */}
                 {seoReport.report || seoReport.busy !== "" ? <SeoDetails s={seoReport} onSchema={status?.schemaCards ? () => goPage("schema") : undefined} /> : <AuditTable
                   checks={(status.audit ?? []).filter((c) => c.key !== "schema" && c.key !== "localbiz")}

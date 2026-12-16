@@ -8,6 +8,7 @@
 import { useEffect, useState } from "react";
 import type { Direction, KeywordCandidate, KeywordRank } from "@/lib/seo-keyword-rank";
 import { needsNewPage } from "@/lib/seo-new-page";
+import { LockStrip } from "./LockStrip";
 
 const MAX = 3;
 
@@ -76,7 +77,7 @@ const ACTION: Record<Direction, { label: string; list: string }> = {
   switch: { label: "換成客人更可能搜的字", list: "" },
 };
 
-function Result({ r }: { r: KeywordRank }) {
+function Result({ r, locked }: { r: KeywordRank; locked?: boolean }) {
   // 舊報告沒有 direction：沒有對應的頁＝另外寫一篇，其他＝改那一頁
   const dir: Direction = r.direction ?? (needsNewPage(r) ? "write" : "fix");
   const act = ACTION[dir];
@@ -101,7 +102,12 @@ function Result({ r }: { r: KeywordRank }) {
         </p>
       )}
 
-      {main && (
+      {locked && (
+        <div className="mt-4">
+          <LockStrip label="原因與建議" text={`${r.selfRank ? "怎麼再往前排" : "為什麼排不上"}、該改哪一頁或另寫一篇`} />
+        </div>
+      )}
+      {!locked && main && (
         <div className="mt-3 flex items-center gap-4 rounded-lg border border-lime/60 bg-lime/[.08] px-4 py-3">
           <div className="min-w-0">
             <p className="text-[14px] font-semibold text-[var(--goldInk)]">{act.label}{dir === "write" && needsNewPage(r) ? "，首頁不用改" : ""}</p>
@@ -110,7 +116,7 @@ function Result({ r }: { r: KeywordRank }) {
         </div>
       )}
 
-      <details className="mt-3">
+      {!locked && <details className="mt-3">
         <summary className="cursor-pointer text-[15px] font-medium text-ink2">看細節</summary>
         <div className="mt-3 space-y-5 text-[16px] leading-relaxed text-ink">
           <div>
@@ -138,12 +144,12 @@ function Result({ r }: { r: KeywordRank }) {
             </div>
           )}
         </div>
-      </details>
+      </details>}
     </div>
   );
 }
 
-export function SeoKeywords({ jobId, initial, onDone }: { jobId: string | null; initial?: KeywordRank[] | null; onDone?: (r: KeywordRank[]) => void }) {
+export function SeoKeywords({ jobId, initial, onDone, locked }: { locked?: boolean; jobId: string | null; initial?: KeywordRank[] | null; onDone?: (r: KeywordRank[]) => void }) {
   const [results, setResults] = useState<KeywordRank[] | null>(initial ?? null);
   const [cands, setCands] = useState<KeywordCandidate[] | null>(null);
   const [picked, setPicked] = useState<string[]>(initial?.map((r) => r.keyword) ?? []);
@@ -257,7 +263,7 @@ export function SeoKeywords({ jobId, initial, onDone }: { jobId: string | null; 
       <div className="space-y-4">
         <Headline rows={results} />
         {results.map((r) => (
-          <Result key={r.keyword} r={r} />
+          <Result key={r.keyword} r={r} locked={locked} />
         ))}
         <details className="rounded-xl border border-line bg-card shadow-[0_1px_3px_rgba(48,60,84,.07)] px-5 py-3">
           <summary className="cursor-pointer text-[15px] font-medium text-ink2">換關鍵字重查</summary>

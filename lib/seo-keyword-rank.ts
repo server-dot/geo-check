@@ -256,7 +256,7 @@ community 的 todos 寫分享什麼真實經驗，要表明自己是業者，不
   }
 }
 
-export async function checkKeyword(keyword: string, origin: string, brandName: string, apiKey: string, opts: { page?: string; rule?: string } = {}): Promise<KeywordRank | null> {
+export async function checkKeyword(keyword: string, origin: string, brandName: string, apiKey: string, opts: { page?: string; rule?: string; rankOnly?: boolean } = {}): Promise<KeywordRank | null> {
   const self = hostnameOf(origin);
   const organic = await googleOrganic(keyword);
   if (!organic) return null;
@@ -270,6 +270,8 @@ export async function checkKeyword(keyword: string, origin: string, brandName: s
     resolved: o.resolved,
   }));
   const mine = top.find((t) => t.isSelf);
+  // 私人帳號只看名次，建議上鎖（lib/report-lock.ts）：不讀頁面、不問 AI
+  if (opts.rankOnly) return { keyword, selfRank: mine?.rank ?? null, top, selfPage: null, rivals: [], verdict: '', todos: [], titleSuggestion: '', checkedAt: new Date().toISOString() };
   // 你最接近的那頁：有排名就是那頁；沒有就在你網站裡搜這個關鍵字，取第一筆；再沒有就首頁
   // opts.page：呼叫的人已經知道由哪頁負責，就不用再猜
   // 排上的是首頁：首頁本來就不會寫「黑巧克力怎麼挑」，拿首頁跟前幾名比會叫人在首頁塞教學（12-02 妮娜巧克力）。
