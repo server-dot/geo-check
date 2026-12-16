@@ -38,6 +38,7 @@ interface MeResponse {
 }
 
 import { selfDisplayName } from "@/lib/geo-self-name";
+import { LockedRivals } from "@/components/report/LockedRivals";
 import { CompetitorCompare } from "@/components/report/CompetitorCompare";
 import { LinePlan } from "@/components/report/LinePlan";
 import { QaSheet } from "@/components/report/QaSheet";
@@ -78,7 +79,7 @@ function useCountUpProgress(durationMs = 1100): number {
 
 const HOME_CHECKS = [
   { name: "AI 推不推薦你", why: "用客人會問的題目去問 Perplexity、ChatGPT、Google AI 摘要、Gemini，看點名了誰、有沒有你（最多勾三題）" },
-  { name: "AI 為什麼沒推你", why: "每題列出你最接近的網頁、AI 推別人的理由原文、可以補什麼" },
+  { name: "AI 為什麼沒推你", why: "每題列出初步原因、你最接近的網頁、AI 推了誰" },
   { name: "AI 怎麼說你", why: "品牌輪廓和評價，附四家 AI 的回答原文" },
   { name: "誰跟你搶客人", why: "AI 推過的業者各站在哪個市場位置，跟你差在哪" },
   { name: "AI 參考了哪些網站、網友在問什麼", why: "引用的網頁分類整理；Dcard、PTT、Threads 等論壇的相關問題附連結" },
@@ -2005,7 +2006,7 @@ export default function HomeClient({
 
             <Section k="03" eyebrow="THE REPORT" title="你會拿到什麼報告" noBorder>
               <p className="prose mt-4">
-                GEO 報告看 AI 推薦了誰、怎麼說你、可以補什麼；SEO 報告看 Google 排名和 0–100 的總分。我們讀不到的東西會標成無法判定。
+                GEO 報告看 AI 推薦了誰、怎麼說你、為什麼沒推你；SEO 報告看 Google 排名和 0–100 的總分。我們讀不到的東西會標成無法判定。
               </p>
               {/* 11-25 換成新版報告：一張一排，字才夠大（並排試過字太小）。用 Q kangber 自己的報告 */}
               <div className="mt-[30px] grid grid-cols-1 gap-4">
@@ -2110,7 +2111,7 @@ export default function HomeClient({
               ] : [
                 { id: "overview", label: "總覽" },
                 ...(brandTable ? [{ id: "brands", label: "品牌推薦排名" }] : []),
-                ...(brandTable ? [{ id: "competitors", label: "競爭對手分析" }] : []),
+                ...(brandTable ? [{ id: "competitors", label: "競爭對手分析", locked: !me?.admin }] : []),
                 ...(sentiment ? [{ id: "sentiment", label: "品牌評價" }] : []),
                 ...(recommend || candidates ? [{ id: "questions", label: recommend ? "推薦題表現" : "選題目問 AI", next: !recommend }] : []),
                 ...(recommend ? [{ id: "responses", label: "AI 回答紀錄" }] : []),
@@ -2236,6 +2237,7 @@ export default function HomeClient({
             {recommend && brandTable && brandTable.rows.some((r) => !r.isSelf && r.count > 0) && (
               <div className="mt-12">
                 <DashSection id="competitors" title="競爭對手分析" desc="AI 推過的業者各站在哪個位置，誰跟你搶同一群客人">
+                  {!me?.admin ? <LockedRivals /> : (
                   <div className="space-y-4">
                     <CompetitorCompare selfName={reportBrand} questions={recommend.questions} rivalMap={recommend.rivalMap} jobId={reportJobId} onRenew={(m) => setRecommendOverride({ ...recommend, rivalMap: m as typeof recommend.rivalMap })} />
                     <div className="mt-5">
@@ -2246,6 +2248,7 @@ export default function HomeClient({
                       )}
                     </div>
                   </div>
+                  )}
                 </DashSection>
               </div>
             )}
@@ -2320,7 +2323,7 @@ export default function HomeClient({
             {diagnosis && recommend && brandTable && (
               <div className="mt-12">
                 <DashSection id="why" title="未被推薦原因" desc="初步判斷">
-                  <DiagnosisCards d={diagnosis} rec={recommend} table={brandTable} />
+                  <DiagnosisCards d={diagnosis} rec={recommend} table={brandTable} locked={!me?.admin} />
                 </DashSection>
               </div>
             )}

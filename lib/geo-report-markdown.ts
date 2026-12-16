@@ -1,3 +1,4 @@
+import { isAdmin } from './auth';
 import { crawlersOnly, geminiPermission } from './geo-ai-crawlers';
 import type { AuditJob } from './geo-audit-jobs';
 import { buildCategories5, computeOverallScore } from './geo-score';
@@ -35,6 +36,7 @@ function esc(text: string): string {
 export function buildReportMarkdown(job: AuditJob): string {
   const engine = job.engine;
   const audit = job.result;
+  const locked = !job.email || !isAdmin(job.email); // 私人帳號不給建議，跟網頁版一致（lib/report-lock.ts）
   const host = job.url.replace(/^https?:\/\//, '').replace(/\/$/, '');
   const out: string[] = [];
 
@@ -182,7 +184,7 @@ export function buildReportMarkdown(job: AuditJob): string {
       const page = r.match
         ? `${GATE_SYMBOL[VERDICT_STATE[r.match.verdict]]} ${VERDICT_LABEL[r.match.verdict]}${r.match.pageUrl ? `：${esc(r.match.pageTitle || r.match.pageUrl)} ${r.match.pageUrl}` : ''}`
         : '? 沒比對出來';
-      out.push(`| ${esc(r.question)} | ${GATE_SYMBOL[r.reason.state]} ${r.reason.title}：${esc(r.reason.detail)}${r.reason.said ? `最接近的頁${esc(r.match?.pageTitle ? `「${r.match.pageTitle.split(/[｜|]/)[0].trim()}」` : '')}：${esc(r.reason.said)}。` : ''}${r.reason.advice ? `**建議**：${esc(r.reason.advice)}` : ''} | ${r.named > 0 ? '✓' : '✗'} ${r.named}/${r.total} 次 | ${page} | ${r.rivals.join('、') || '—'} |`);
+      out.push(`| ${esc(r.question)} | ${GATE_SYMBOL[r.reason.state]} ${r.reason.title}：${esc(r.reason.detail)}${r.reason.said ? `最接近的頁${esc(r.match?.pageTitle ? `「${r.match.pageTitle.split(/[｜|]/)[0].trim()}」` : '')}：${esc(r.reason.said)}。` : ''}${!locked && r.reason.advice ? `**建議**：${esc(r.reason.advice)}` : ''} | ${r.named > 0 ? '✓' : '✗'} ${r.named}/${r.total} 次 | ${page} | ${r.rivals.join('、') || '—'} |`);
     }
     out.push('');
     out.push(d.thirdPartyNote);

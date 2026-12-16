@@ -5,7 +5,7 @@ import { STATIC_PAGES, SITE_NAME, SITE_TAGLINE, absUrl } from '@/lib/site';
 // 逐條「- [標題](網址): 說明」。每個連結都附說明——lib/geo-llms-txt.ts 判定
 // 「寫得完整」的門檻就是連結全部有說明，範例站不能自己過不了自己的檢查。
 const PAGE_NOTES: Record<string, string> = {
-  '/': '輸入網址免費健檢：問三家 AI 推薦了誰、怎麼說你，另有 AI 存取、無障礙與 SEO 健檢',
+  '/': '輸入網址免費健檢：問四家 AI 推薦了誰、怎麼說你，另有 AI 存取、無障礙與 SEO 健檢',
   '/geo': 'GEO 是什麼、跟 SEO 差在哪，以及依健檢項目分類的知識文章',
   '/scoring': 'GEO、SEO 健檢各檢查什麼、判定規則、SEO 總分怎麼算',
   '/pricing': '健檢與諮詢都免費，後續代為執行優化才依專案報價',

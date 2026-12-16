@@ -25,6 +25,7 @@ export async function askPickedQuestions(args: {
   insights: { sentiment: Sentiment | null; profile: BrandProfile | null } | null;
   apiKey: string;
   onStep?: (s: string) => void;
+  skipRivals?: boolean; // 私人帳號：競爭對手分析上鎖，不跑就不花錢
   rewriteBrandless?: boolean; // GEO 進度表：回答沒提到任何品牌的題，改成推薦問法重問
 }): Promise<RecommendVisibility | null> {
   const { input, origin, picked, pages, siteExternalLinks, brandChecks, insights, apiKey, onStep } = args;
@@ -60,7 +61,7 @@ export async function askPickedQuestions(args: {
       .then((s) => (s ? { ...s, reviewQuery: insights?.sentiment?.reviewQuery, reviewAnswers: insights?.sentiment?.reviewAnswers } : insights?.sentiment ?? null))
       .catch(() => insights?.sentiment ?? null),
   ]);
-  const [positioning, rivalMap] = await Promise.all([
+  const [positioning, rivalMap] = args.skipRivals ? [null, null] : await Promise.all([
     extractPositioning(selfName, rivals, [...all, ...rightReviews], apiKey).catch(() => null),
     buildRivalMap(rv, input, origin, apiKey).catch(() => null),
   ]);

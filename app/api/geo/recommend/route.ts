@@ -5,6 +5,7 @@ import { MAX_PICKED_QUESTIONS, sanitizeCustomQuestions, type PickedQuestion, typ
 import { askPickedQuestions } from '@/lib/geo-recommend-ask';
 import { LIMITS, clientIp, hoursLeft, takeDaily } from '@/lib/rate-limit';
 import { getSessionUser, isAdmin } from '@/lib/auth';
+import { lockRecommend } from '@/lib/report-lock';
 
 // 使用者勾好推薦題（網友問過的、AI 產生的，或自己寫的）按「問 AI」。2026-11-11 起健檢不自動問推薦題，
 // 一律走這支。剛跑完的健檢用記憶體裡的 job（有爬到的頁面，第 2 關能判斷）；
@@ -24,7 +25,7 @@ export async function GET(req: NextRequest) {
   // 找不到＝伺服器剛好重新啟動
   if (!run) return NextResponse.json({ error: '問到一半中斷了，請再按一次「問 AI」。' }, { status: 410 });
   if (run.error) return NextResponse.json({ error: run.error }, { status: 502 });
-  return NextResponse.json({ running: !run.rv, recommendVisibility: run.rv ?? null });
+  return NextResponse.json({ running: !run.rv, recommendVisibility: run.rv ? lockRecommend(run.rv, user.email) : null });
 }
 
 type Payload = {
@@ -105,6 +106,7 @@ export async function POST(req: NextRequest) {
       siteExternalLinks: ctx?.siteExternalLinks ?? [],
       brandChecks: data.engine?.brandVisibility ?? [],
       insights: data.brandInsights ?? null,
+      skipRivals: !isAdmin(user.email),
       apiKey,
     });
     if (!recommendVisibility) throw new Error('沒有拿到回答');

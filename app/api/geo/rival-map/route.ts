@@ -20,6 +20,7 @@ async function load(jobId: string, email: string) {
 export async function POST(req: NextRequest) {
   const user = getSessionUser(req);
   if (!user) return NextResponse.json({ error: '請先用 Google 帳號登入' }, { status: 401 });
+  if (!isAdmin(user.email)) return NextResponse.json({ error: '競爭對手分析請聯絡積木行銷' }, { status: 403 });
   const body = (await req.json().catch(() => null)) as { jobId?: unknown; compare?: unknown } | null;
   const jobId = typeof body?.jobId === 'string' ? body.jobId : '';
   const compare = body?.compare === true;

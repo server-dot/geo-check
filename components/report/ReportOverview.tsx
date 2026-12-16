@@ -423,7 +423,7 @@ export function ReportNav({
   active,
   onSelect,
 }: {
-  items: { id: string; label: string; next?: boolean }[]; // next：還沒做的下一步，標金色小標
+  items: { id: string; label: string; next?: boolean; locked?: boolean }[]; // next：還沒做的下一步，標金色小標；locked：私人帳號要聯絡我們才看得到
   active: string;
   onSelect: (id: string) => void;
 }) {
@@ -440,6 +440,12 @@ export function ReportNav({
               className={`report-nav-link w-full text-left ${it.id === active ? "report-nav-link--active" : ""}`}
             >
               {it.label}
+              {it.locked && (
+                <svg role="img" aria-label="聯絡我們才看得到" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="ml-2 inline-block align-[-1px]">
+                  <rect x="4" y="11" width="16" height="10" rx="2" />
+                  <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+                </svg>
+              )}
               {it.next && <span className="ml-2 rounded-full bg-lime px-2 py-0.5 text-[13px] font-bold text-ink">下一步</span>}
             </button>
           </li>
