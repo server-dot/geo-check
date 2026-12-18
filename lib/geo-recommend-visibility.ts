@@ -583,6 +583,8 @@ export async function extractRecommendedNames(
         (aiSaysSelf && aliases.length === 0) ||
         nameIsSelf(name, brandName, domain, aliases) ||
         isSameSite(hostnameOf(name.startsWith('http') ? name : `https://${name}`), domain);
+      // 抽名字的模型會自己補上品牌名（12-18 積木：ChatGPT 回答裡沒有「積木」，名單卻有「積木行銷」），回答裡沒寫到的不收
+      if (isSelf && !compact(answers[idx].answer).includes(compact(name))) continue;
       let entry = byNorm.get(norm);
       if (!entry) {
         entry = { name, norm, answers: new Set(), engines: new Set(), isSelf, kind };
@@ -780,11 +782,13 @@ export function recheckNamedSelf<T extends { recommendVisibility?: RecommendVisi
     marked.forEach((n, k) => {
       if (n.isSelf && !strict(n)) (changed++, (marked[k] = { ...n, isSelf: false }));
     });
-    const own = new Set(marked.filter((n) => n.isSelf && n.kind !== 'channel').flatMap((n) => n.answers ?? []));
+    const selfNames = marked.filter((n) => n.isSelf && n.kind !== 'channel');
     idx = 0;
     for (const q of questions) {
       q.results = q.results.map((r) => {
-        const named = own.has(idx++) || namesSelfInText(r.answer, rv.brandName, domain, rv.aliases);
+        const i = idx++;
+        // 名單說這則有你，回答裡也要真的寫到那個名字（模型會自己補）
+        const named = selfNames.some((n) => (n.answers ?? []).includes(i) && compact(r.answer).includes(compact(n.name))) || namesSelfInText(r.answer, rv.brandName, domain, rv.aliases);
         if (named === r.namedSelf) return r;
         changed++;
         return { ...r, namedSelf: named, advice: adviceFor(r, named) };
