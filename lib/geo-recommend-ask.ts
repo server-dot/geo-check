@@ -1,6 +1,6 @@
 import type { VisibilityAnswer } from './geo-brand-visibility';
 import { runRecommendVisibility, type PickedQuestion, type RecommendInput, type RecommendVisibility } from './geo-recommend-visibility';
-import { matchQuestionsToPages, rivalPoints, type ContentMatch, type MatchPage } from './geo-content-match';
+import { matchQuestionsToPages, type MatchPage } from './geo-content-match';
 import { detectOwnedSources, markOwnedQuestions } from './geo-owned-sources';
 import { extractSentiment, selfShortName, sentimentInputs, type SentimentResult } from './geo-sentiment';
 import { extractPositioning, topRivals } from './geo-positioning';
@@ -58,7 +58,7 @@ export async function askPickedQuestions(args: {
   const rivals = topRivals(rv.names);
   const all = rv.questions.flatMap((q) => q.results.map((r) => ({ engine: r.engine, answer: r.answer })));
   const [contentMatch, sentiment] = await Promise.all([
-    pages.length > 0 ? withCitedSelfPages(pages, rv.questions, origin).then(async (ps) => addRivalPoints(rv, await matchQuestionsToPages(rv.questions, ps, apiKey), ps, apiKey)).catch(() => null) : Promise.resolve(null),
+    pages.length > 0 ? withCitedSelfPages(pages, rv.questions, origin).then((ps) => matchQuestionsToPages(rv.questions, ps, apiKey)).catch(() => null) : Promise.resolve(null),
     // 評價：推薦題裡點名你的回答也有描述你，加進去重新歸納；失敗就沿用健檢時那份
     extractSentiment(rv.brandName, [...sentimentInputs(rv, brandChecks), ...rightReviews], apiKey, owned)
       .then((s) => (s ? { ...s, reviewQuery: insights?.sentiment?.reviewQuery, reviewAnswers: insights?.sentiment?.reviewAnswers } : insights?.sentiment ?? null))
@@ -104,30 +104,3 @@ export async function withCitedSelfPages(pages: MatchPage[], questions: Recommen
   return [...got.filter((p): p is MatchPage => !!p), ...pages];
 }
 
-// 每題前兩名對手（跟「沒被推薦的題目」同一套挑法：不含自己和通路，被點名次數多的先）＋AI 讀原文列出可以補的內容
-export async function addRivalPoints(rv: RecommendVisibility, cm: ContentMatch[] | null, pages: MatchPage[], apiKey: string): Promise<ContentMatch[] | null> {
-  if (!cm) return cm;
-  let offset = 0;
-  const ranges = rv.questions.map((q) => {
-    const r = [offset, offset + q.results.length] as const;
-    offset += q.results.length;
-    return r;
-  });
-  return Promise.all(
-    cm.map(async (m) => {
-      const qi = rv.questions.findIndex((q) => q.question === m.question);
-      if (qi < 0 || m.verdict === 'yes' && rv.questions[qi].results.every((r) => r.namedSelf)) return m;
-      const [s, e] = ranges[qi];
-      const rivals = rv.names
-        .filter((n) => !n.isSelf && n.kind !== 'channel')
-        .map((n) => ({ name: n.name, hits: (n.answers ?? []).filter((i) => i >= s && i < e).length }))
-        .filter((n) => n.hits > 0)
-        .sort((a, b) => b.hits - a.hits)
-        .slice(0, 2)
-        .map((n) => n.name);
-      const page = pages.find((p) => p.url === m.pageUrl) ?? null;
-      const points = await rivalPoints(rv.brandName, m.question, rivals, rv.questions[qi].results.map((r) => r.answer), page, apiKey);
-      return { ...m, points };
-    }),
-  );
-}

@@ -183,8 +183,8 @@ export function DiagnosisCards({ d, rec, locked }: { d: Diagnosis; rec: Recommen
       // 可以怎麼做：別人的推薦文你控制不了，只給自己網站做得到的事
       // AI 推前兩名對手時講到哪幾類事，換成你網站上可以寫的項目
       const top = r.rivals.slice(0, 2);
-      // 12-18 起由 AI 讀回答原文列出（lib/geo-content-match.ts rivalPoints）；舊報告沒有就不列，不再用關鍵字表硬對
-      const points = top.length ? m?.points ?? [] : [];
+      // 補哪幾類內容不列了（12-18：關鍵字表會亂對，AI 列又常列到頁面已經寫的）
+      const points: { label: string; todo: string }[] = [];
       const said = points.length ? `AI 推${top.join("、")}時講到${points.map((x) => x.label).join("、")}。` : "";
       let todoLead = "";
       let todos: string[] = [];
@@ -202,15 +202,13 @@ export function DiagnosisCards({ d, rec, locked }: { d: Diagnosis; rec: Recommen
       // 12-18 小積木：「原因」「沒讀到你的 X」「改 X 這頁 ＋價格＋案例」看不懂，應該直接給建議
       const choseOthers = r.reason.kind === "chose-others" && hasPage;
       const page = hasPage ? <PageLink url={m!.pageUrl} title={m!.pageTitle} /> : null;
-      const what = (labels: string[]) => labels.join("、");
-      const pointLabels = points.map((x) => x.label);
-      const fill = pointLabels.length ? pointLabels : missing;
+      // 12-18 拿掉「補上價格、案例…」：AI 列的項目常是那頁已經寫了的（「服務方案／價格」頁被叫去補價格），只講要改哪一頁
       const shortTodo: ReactNode = choseOthers ? (
-        fill.length ? <>在 {page} 這頁補上{what(fill)}。</> : null
+        <>要改的頁：{page}。</>
       ) : r.reason.kind === "partial-page" && hasPage ? (
-        <>在 {page} 補上{fill.length ? what(fill) : "這題的答案"}，讓這頁直接回答這個問題。</>
+        <>在 {page} 直接回答這個問題。</>
       ) : r.reason.kind === "no-page" ? (
-        <>新增一頁直接回答這個問題{fill.length ? `，寫出${what(fill)}` : ""}。</>
+        "新增一頁直接回答這個問題。"
       ) : r.reason.advice ? (
         r.reason.advice.replace(/^可以(先)?/, "")
       ) : null;
@@ -222,13 +220,13 @@ export function DiagnosisCards({ d, rec, locked }: { d: Diagnosis; rec: Recommen
             ? `${pageSeen ? "AI 有讀到這頁，但" : ""}這頁目前沒有直接回答這題`
             : "";
       const shortWhy = [situation, rivalsText ? `${choseOthers ? "" : "AI "}推的是 ${rivalsText}` : ""].filter(Boolean).join("，") + (situation || rivalsText ? "。" : "");
-      return { r, why, engines, shortWhy, shortTodo, labels: pointLabels, todoLead, todos, rival, quote, rivals: top };
+      return { r, why, engines, shortWhy, shortTodo, ownList: m?.ownList, labels: [] as string[], todoLead, todos, rival, quote, rivals: top };
     });
   const allNamed = d.rows.length - items.length;
 
   return (
     <div className="space-y-4">
-      {items.map(({ r, why, engines, shortWhy, shortTodo, labels, todoLead, todos, rival, quote }) => (
+      {items.map(({ r, why, engines, shortWhy, shortTodo, ownList, labels, todoLead, todos, rival, quote }) => (
         <section key={r.question} className="rounded-xl border border-line bg-card p-5">
           <h3 className="text-[18px] font-bold leading-snug text-ink">{r.question}</h3>
           <div className="mt-3 flex flex-wrap gap-2">
@@ -245,10 +243,15 @@ export function DiagnosisCards({ d, rec, locked }: { d: Diagnosis; rec: Recommen
               </div>
             </>
           )}
-          {!locked && (shortTodo || shortWhy) && (
+          {!locked && (shortTodo || shortWhy || ownList) && (
             <div className="mt-4 rounded-lg border border-lime/60 bg-lime/[.08] px-4 py-3">
               <p className="text-[14px] font-semibold text-[var(--goldInk)]">建議</p>
               {shortTodo && <p className="text-[16px] font-bold leading-8 text-ink">{shortTodo}</p>}
+              {ownList && (
+                <p className="text-[16px] font-bold leading-8 text-ink">
+                  爭取出現在別的網站（媒體、部落客）的推薦名單上。AI 讀了你自己寫的 <PageLink url={ownList.url} title={ownList.title} />，但沒採用你排的名次。
+                </p>
+              )}
               {shortWhy && <p className="mt-1 text-[15px] leading-7 text-ink2">{shortWhy}</p>}
             </div>
           )}
