@@ -2330,14 +2330,14 @@ export default function HomeClient({
 
             {recommend && brandTable ? (
               <div className="mt-12">
-                <DashSection id="citations" title="AI 參考了哪些網站" desc="AI 回答時附的參考連結，來自哪些網站">
+                <DashSection id="citations" title="AI 參考了哪些網站" desc="AI 回答前讀過的網站。這些網站有寫到你，AI 推薦你的機會就比較大">
                   <CitedPagesSection pages={buildCitedPages(recommend, brandTable)} selfLabel={reportBrand} />
                 </DashSection>
               </div>
             ) : (
               citedDomains.length > 0 && (
                 <div className="mt-12">
-                  <DashSection id="citations" title="AI 引用了哪些網站" desc="AI 回答這些題目時拿來當依據的網站，依被引用次數排">
+                  <DashSection id="citations" title="AI 引用了哪些網站" desc="AI 回答前讀過的網站。這些網站有寫到你，AI 推薦你的機會就比較大">
                     <CitationTable domains={citedDomains} />
                   </DashSection>
                 </div>
@@ -2388,7 +2388,7 @@ export default function HomeClient({
 
             {reportKind === "geo" && me?.admin && reportJobId && (
               <div className="mt-12">
-                <DashSection id="geo-tracker" title="GEO 進度表（內部）" desc="四家 AI 各自的提及率、推薦率、官網引用率、對手出現率、引用來源、品牌資訊正確率，照 Relove GEO 進度表格式，可以下載 Excel。只有公司帳號看得到">
+                <DashSection id="geo-tracker" title="GEO 進度表（內部）" desc="四家 AI 的提及率、推薦率、官網引用率、對手出現率、引用來源、資訊正確率，可下載 Excel">
                   <GeoTrackerView jobId={reportJobId} refreshKey={recommend?.askedAt} />
                 </DashSection>
               </div>

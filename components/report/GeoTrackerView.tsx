@@ -27,7 +27,7 @@ export function GeoTrackerView({ jobId, refreshKey }: { jobId: string; refreshKe
 
   if (!loaded) return <p className="text-[15px] text-ink3">讀取中…</p>;
   if (step) return <p className="text-[15px] text-ink3">產生中：{step}</p>;
-  if (!t) return <p className="text-[15px] text-ink3">還沒有。到「推薦題表現」勾題目或一次貼多題（公司帳號最多 60 題），按「問 AI」跑完就會產生。</p>;
+  if (!t) return <p className="text-[15px] text-ink3">尚無資料。在「推薦題表現」問 AI 後產生（最多 60 題）。</p>;
 
   return (
     <div className="rounded-[10px] border border-line bg-card p-5">
