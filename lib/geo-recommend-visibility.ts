@@ -575,23 +575,14 @@ export async function extractRecommendedNames(
       if (key.length >= 2 && questionText.includes(key) && !nameIsSelf(name, brandName, domain, aliases) && !(typeof n === 'object' && n?.type === 'self')) continue;
       const norm = normalizeForMerge(name);
       if (!norm) continue;
-      // 名字對不上品牌名時（站名「任嚴選」、AI 推的是它賣的「HH」），看那一行的引用標記
-      // 有沒有指到你的網址——有就是在推你。
-      const selfMarks = answers[idx].citations
-        .map((c, i) => (c.isSelf ? `[${i + 1}]` : ''))
-        .filter(Boolean);
-      const lineWithName = answers[idx].answer.split('\n').find((l) => l.toLowerCase().includes(key)) ?? '';
-      // 那一行已經點名你的時候，引用標記是給你的，不能算到同一行的別人頭上
-      // （11-04 aiqkangber：「其中 Darrell TW、D2 Group、Q kangber 比較偏…[5][6][10]」，
-      // Darrell TW 被當成你，推最多次的對手從名單上消失）
-      const lineNamesSelf = namesSelfInText(lineWithName, brandName, domain, aliases);
+      // 12-18 拿掉「那一行的引用標記指到你的網址就算你」：stack.com.tw 自己寫了「SEO 公司推薦」整理文，
+      // AI 引用它介紹 awoo、Welly，這幾家全被當成積木，再擴散到每則提到它們的回答（18 則算成 17 則有推薦，實際 0）。
+      // 12-10 起貼網址時 AI 已讀官網判定品牌名和其他叫法（aliases），是不是你只看名字。
+      // 有判定好的叫法時 AI 抽名字標的 self 也不採用（12-02 妮娜那份 AI 把金莎、歐維氏說成是你）；沒有的舊報告才退回看 AI 標記
       const isSelf =
-        aiSaysSelf ||
+        (aiSaysSelf && aliases.length === 0) ||
         nameIsSelf(name, brandName, domain, aliases) ||
-        isSameSite(hostnameOf(name.startsWith('http') ? name : `https://${name}`), domain) ||
-        // 只有品牌才看引用標記：工具／平台（n8n、蝦皮）那一行引用你的頁，是 AI 拿你的文章當出處介紹那個工具，
-        // 不是在推你（11-12 aiqkangber「n8n 自動化流程…台灣廠商範例[4]」，[4] 是你的服務頁，n8n 被當成你）
-        (kind === 'brand' && !lineNamesSelf && selfMarks.some((m) => lineWithName.includes(m)));
+        isSameSite(hostnameOf(name.startsWith('http') ? name : `https://${name}`), domain);
       let entry = byNorm.get(norm);
       if (!entry) {
         entry = { name, norm, answers: new Set(), engines: new Set(), isSelf, kind };
@@ -782,6 +773,24 @@ export function recheckNamedSelf<T extends { recommendVisibility?: RecommendVisi
       return { ...r, namedSelf: false, advice: adviceFor(r, false) };
     });
   }
+  // 12-18 有判定好的品牌叫法（12-10 以後的報告）：是不是你只看名字，舊規則（引用標記、AI 標 self）認錯的改回別家，
+  // 每則回答的「有推薦」也照名字重算（積木那份 awoo、Welly 被當成積木，18 則算成 17 則有推薦）
+  if (rv.aliases?.length) {
+    const strict = (n: RecommendedName) => nameIsSelf(n.name, rv.brandName, domain, rv.aliases) || isSameSite(hostnameOf(n.name.startsWith('http') ? n.name : `https://${n.name}`), domain);
+    marked.forEach((n, k) => {
+      if (n.isSelf && !strict(n)) (changed++, (marked[k] = { ...n, isSelf: false }));
+    });
+    const own = new Set(marked.filter((n) => n.isSelf && n.kind !== 'channel').flatMap((n) => n.answers ?? []));
+    idx = 0;
+    for (const q of questions) {
+      q.results = q.results.map((r) => {
+        const named = own.has(idx++) || namesSelfInText(r.answer, rv.brandName, domain, rv.aliases);
+        if (named === r.namedSelf) return r;
+        changed++;
+        return { ...r, namedSelf: named, advice: adviceFor(r, named) };
+      });
+    }
+  }
   const names = changed ? mergeSelfNames(marked) : rv.names;
   if (!changed) return data;
   return { ...data, recommendVisibility: { ...rv, names, questions, namedSelfCount: questions.reduce((n, q) => n + q.results.filter((r) => r.namedSelf).length, 0) } };
@@ -794,13 +803,9 @@ export function mentionsSelf(
   citations: { url: string; isSelf: boolean }[],
   aliases: string[] = [],
 ): boolean {
-  return namesSelfInText(answer, brandName, domain, aliases) || citedSelfMark(answer, citations);
-}
-
-// 正文有「[n]」指到你的網址。只代表 AI 拿你的頁當出處，那一行推的可能是別人（工具、平台），
-// 所以抽完名字後要再對一次：那一份回答裡有被認成你的品牌名才算點名你。
-function citedSelfMark(answer: string, citations: { url: string; isSelf: boolean }[]): boolean {
-  return citations.some((c, i) => c.isSelf && new RegExp(`\\[${i + 1}\\]`).test(answer));
+  // 引用了你的網址不等於點名你（12-18 積木：引用自家「SEO 公司推薦」文，推的是別家），只看正文有沒有寫到名字
+  void citations;
+  return namesSelfInText(answer, brandName, domain, aliases);
 }
 
 // 一段文字有沒有寫到你：完整品牌名、網址名（4 字以上，太短的像 m2 會誤中 120m2）、網域。
