@@ -26,6 +26,9 @@ export interface ContentMatch {
   // 11-13 小積木：「要說你講的是…建議可以…」。11-13 之前的結果沒有這兩欄，報告用 missing＋peerPages 組一句頂替
   pageAbout?: string; // 這一頁在講什麼（一句）
   advice?: string;    // partial／no 時，可以補什麼內容或新增什麼頁（一句，「可以…」開頭）
+  // AI 推前兩名對手時講到、你那頁還沒寫的事（AI 讀回答原文判斷）。12-18 以前用關鍵字表對，
+  // 「整合 SEO」被對成「能串接哪些系統」，舊報告沒有這欄就不列
+  points?: { label: string; todo: string }[];
 }
 
 export interface MatchPage {
@@ -80,6 +83,8 @@ ${qList}
 - yes：這一頁的主題就是在回答這個問題——客戶讀了會知道「這家就是在做這件事、可以找他」。
 - partial：沾到邊，但角度或用詞不同。例如問題問「找誰導入 n8n」，這一頁卻是在列「我做過哪些自動化項目」；或問題問「台灣中小企業」，頁面完全沒講對象是誰。
 - no：整個網站沒有一頁在講這件事。部落格教學文不算回答「找誰幫忙」這類問題。
+- 例外：標題就在回答這個問題的推薦／比較文（例如問「有沒有推薦的台灣 SEO 公司」，網站有一篇「台灣 SEO 公司推薦」），而且名單裡有這個網站自己，這篇就是最能回答的一頁，優先挑它。
+  12-18 積木：「台灣 SEO 公司推薦」那篇把自己排第一，被當成部落格文跳過，報告反而叫他「另寫一頁」。
 - about：一句話（25 字內）說你挑的那一頁在講什麼，例如「列出私密潔淨系列的商品」「介紹品牌理念與門市」。no 時給空字串。
 - advice：partial 或 no 時給一句建議（40 字內），用「可以」開頭，具體說要在那一頁補什麼內容、或新增一頁講什麼，才算正面回答這個問題；可以參考同業頁面標題的寫法。不要寫「就會被推薦」這類保證。yes 時給空字串。
 - missing：問題或同業頁面標題裡用到、但你挑的那一頁沒有講到的關鍵字詞，最多 ${MAX_MISSING} 個，每個 2 到 8 個字，用原文的寫法（例如「導入」「顧問」「中小企業」「台灣」）。yes 也可以有 missing。不要列品牌名、不要列太泛的字（「服務」「推薦」「哪些」）。
@@ -147,7 +152,19 @@ export async function matchQuestionsToPages(
     if (!page) verdict = 'no';
     // 第一步每頁只看得到開頭；挑出來的頁再讀全文，題目的每個需求都要在頁面上找得到原文才算「有在回答」
     const alt = at(row?.alt);
-    const checked = page ? await checkNeeds(it.question, alt && alt !== page ? [page, alt] : [page], apiKey) : null;
+    // AI 這題真的引用過的自家頁也一起比（12-18 積木：7 題一起挑頁時「台灣 SEO 公司推薦」那篇時有時無，Perplexity 明明引用了它）
+    const norm = (u: string) => {
+      try {
+        return decodeURI(u.split(/[?#]/)[0]).replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '').toLowerCase();
+      } catch {
+        return u.toLowerCase();
+      }
+    };
+    const citedSelf = new Set(questions[qi].results.flatMap((r) => r.citations.filter((c) => c.isSelf).map((c) => norm(c.url))));
+    const cited = usable.filter((p) => citedSelf.has(norm(p.url)));
+    // 同分時 AI 讀過的頁優先（sort 是穩定排序，排前面的贏）
+    const cands = [...new Set([...cited, page, alt].filter((p): p is MatchPage => !!p))].slice(0, 4);
+    const checked = cands.length ? await checkNeeds(it.question, cands, apiKey) : null;
     if (checked) {
       page = checked.page;
       verdict = checked.verdict;
@@ -171,4 +188,42 @@ export async function matchQuestionsToPages(
       advice: verdict !== 'yes' && typeof row?.advice === 'string' ? row.advice.trim().slice(0, 80) : '',
     };
   }));
+}
+
+// AI 推對手的理由裡講到哪幾類事、你那頁還沒寫的，交給 AI 讀原文判斷（不用關鍵字表，業別不同用語不同）
+export async function rivalPoints(
+  brand: string,
+  question: string,
+  rivals: string[],
+  answers: string[],
+  page: MatchPage | null,
+  apiKey: string,
+): Promise<{ label: string; todo: string }[]> {
+  if (rivals.length === 0 || answers.length === 0) return [];
+  const prompt = `「${brand}」想在 AI 回答「${question}」時被推薦，但 AI 推的是 ${rivals.join('、')}。
+
+AI 的回答原文：
+${answers.map((a, i) => `【回答${i + 1}】${a.slice(0, 3000)}`).join('\n\n')}
+
+${page ? `「${brand}」最接近這題的頁「${page.title}」原文：\n${page.text.replace(/\s+/g, ' ').slice(0, 4000)}` : `「${brand}」網站上沒有回答這題的頁。`}
+
+AI 推 ${rivals.join('、')} 時，回答裡「真的寫出來」的理由（例如價格、案例、服務項目、適合誰）有哪幾類？最多 4 類，回答裡沒寫的不要猜。
+再把每一類換成「${brand}」在自己官網上可以寫的內容：
+${page ? `- 上面那一頁已經寫到的類別不要列\n` : ''}- 寫的是 ${brand} 自己的事，不准出現 ${rivals.join('、')} 或任何別家的名字，也不要叫 ${brand} 介紹別家的產品或工具
+- 用不到 ${brand} 身上的（例如對手是軟體工具、${brand} 不賣工具）就不要列
+每類給：
+- label：2～8 字的名詞，用這個行業自己的說法，給不懂行銷的老闆看
+- todo：一句話，${brand} 的頁要寫什麼，具體（寫哪種內容、放什麼數字），不用術語
+都沒有就回空陣列。只回傳 JSON：{"points":[{"label":"…","todo":"…"}]}`;
+  try {
+    const p = parseJson<{ points?: { label?: unknown; todo?: unknown }[] }>(await askJson(prompt, apiKey, 500));
+    return (Array.isArray(p?.points) ? p!.points : [])
+      .filter((x): x is { label: string; todo: string } => typeof x?.label === 'string' && typeof x?.todo === 'string' && x.label.trim().length >= 2)
+      .map((x) => ({ label: x.label.trim().slice(0, 12), todo: x.todo.trim().slice(0, 80) }))
+      // 模型交代了還是可能寫成「介紹 awoo 的工具」：寫到對手名字的整條不要
+      .filter((x) => !rivals.some((r) => r.split(/\s+/).some((w) => w.length >= 2 && `${x.label}${x.todo}`.toLowerCase().includes(w.toLowerCase()))))
+      .slice(0, 4);
+  } catch {
+    return [];
+  }
 }

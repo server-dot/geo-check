@@ -2115,7 +2115,7 @@ export default function HomeClient({
                 ...(sentiment ? [{ id: "sentiment", label: "品牌評價" }] : []),
                 ...(recommend || candidates ? [{ id: "questions", label: recommend ? "推薦題表現" : "選題目問 AI", next: !recommend }] : []),
                 ...(recommend ? [{ id: "responses", label: "AI 回答紀錄" }] : []),
-                ...(diagnosis ? [{ id: "why", label: "未被推薦原因" }] : []),
+                ...(diagnosis ? [{ id: "why", label: "沒被推薦的題目" }] : []),
                 ...(citedDomains.length > 0 ? [{ id: "citations", label: "AI 參考網站" }] : []),
                 ...(engine.brandVisibility.length > 0 ? [{ id: "brand-check", label: "品牌輪廓" }] : []),
                 ...(candidates ? [{ id: "forum", label: "網友相關問題" }] : []),
@@ -2322,7 +2322,7 @@ export default function HomeClient({
 
             {diagnosis && recommend && brandTable && (
               <div className="mt-12">
-                <DashSection id="why" title="未被推薦原因" desc="初步判斷">
+                <DashSection id="why" title="沒被推薦的題目：建議怎麼做" desc="每題要改哪一頁、補什麼內容">
                   <DiagnosisCards d={diagnosis} rec={recommend} table={brandTable} locked={!me?.admin} />
                 </DashSection>
               </div>

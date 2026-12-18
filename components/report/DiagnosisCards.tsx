@@ -27,60 +27,6 @@ function pageName(url: string, title: string): string {
 }
 
 // 優先挑有講「為什麼」的句子（主打、適合、特色、成分…），標題列、只有品牌名的那種不要
-// AI 推對手的理由裡講到哪幾類事情，換成你網站上可以寫的項目
-// 每類附一句「你那頁具體要寫什麼」，不講「寫清楚」這種空話（11-17 小積木：「啥屁話」）
-const POINTS: [RegExp, string, string][] = [
-  [/pH|弱酸|酸鹼/i, "pH 值", "寫出產品 pH 值的實際數字"],
-  [/成分|萃|乳酸|胺基酸|益生/, "成分", "列出主要成分，每個成分用一句話講它的作用"],
-  [/低敏|溫和|無皂鹼|不含|無添加/, "溫和無添加", "寫明不含哪些東西（皂鹼、香精、酒精等）"],
-  [/孕|產後|敏感肌/, "適合誰用", "寫出適合哪些人用，例如孕期、產後、敏感肌"],
-  [/適合|族群|中小企業|新創|品牌型|規模/, "適合誰", "寫出最適合哪些人、在什麼情況下選你"],
-  [/媒體|排行|No\.?\s?1|第一|得獎|評比/i, "媒體報導或得獎", "有被報導、得獎或上排行榜的，列出名稱、年份並附原文連結"],
-  [/醫師|婦產科|藥局|醫療通路/, "醫師或醫療通路背書", "有醫師推薦、或在藥局／婦產科販售的，寫出是誰、在哪裡"],
-  [/口碑|評價|好評|熱銷|銷售/, "使用者評價", "放上使用者評價，或銷量、回購率這類數字"],
-  [/價格|平價|預算|CP|報價|費用|收費|月費|方案/i, "價格", "寫出價格或收費方式（起價、方案、怎麼計費）"],
-  // （「醫療」不算：11-17 AI 寫大同世界科技適合「政府、製造、醫療」產業，被當成醫師背書）
-  // 11-17 小積木：「能初步講建議嗎 relove 那篇寫超好」——上面幾類全是保養品用語，接案、顧問、軟體業抓不到，建議只剩空話
-  [/串接|整合|API|Zendesk|Omnichat|Shopify|ERP|CRM|LINE|多平台|多渠道/i, "能串接哪些系統", "列出你能串接的系統和平台（例如 LINE、Shopify、ERP），一個一行"],
-  [/案例|服務過|數百家|上百家|實績|導入經驗|公開案例/, "做過的案例", "放 2～3 個實際案例：客戶是哪一行、做了什麼、結果的數字"],
-  [/流程|步驟|盤點|評估|PoC|試點|分階段|小步/i, "導入流程", "寫出合作流程：從評估、試做到上線，每一步做什麼、大概多久"],
-  [/年資|超過\s?\d+\s?年|成立|團隊|工程師|認證|合作夥伴|背景|深耕/, "資歷與團隊", "寫出做這行幾年、團隊背景，有哪些認證或合作夥伴資格"],
-  [/資安|部署|地端|私有雲|資料保護|權限|資料主權/, "資料與資安", "寫明資料放在哪裡、怎麼保護，能不能私有雲或地端部署"],
-  [/維運|維護|售後|保固|交接|教育訓練|培訓|教學/, "上線後的維護與交接", "寫出上線後怎麼維護、出問題找誰、怎麼教你的團隊自己用"],
-  [/台灣品牌|台灣製|MIT|本土品牌/, "台灣品牌", "寫明是台灣品牌、在哪裡製造"],
-];
-
-// 多段文字時前面的優先（原話裡講的先列，其他行補到 4 個）
-export function reasonPoints(...texts: string[]): { label: string; todo: string }[] {
-  const out: { label: string; todo: string }[] = [];
-  for (const text of texts) {
-    for (const [re, label, todo] of POINTS) {
-      if (out.length < 4 && re.test(text) && !out.some((x) => x.label === label)) out.push({ label, todo });
-    }
-  }
-  return out;
-}
-
-// AI 講這幾個對手的所有行（不只挑出來的那一句原話）：表格一列、條列一點、或品牌標題底下那段。
-// 11-17 aiqkangber：ChatGPT 把 Raccoon AI 的理由寫在表格裡（可串接 Zendesk、已服務數百家企業），只看一句會漏掉
-export function rivalLines(answers: Answer[], rivals: string[]): string {
-  const keys = rivals.flatMap((r) => [...(r.match(/[\u4e00-\u9fff]{2,}/g) ?? []), ...(r.match(/[A-Za-z][A-Za-z0-9.&'-]{2,}/g) ?? [])]).map((k) => k.toLowerCase());
-  if (keys.length === 0) return "";
-  const out: string[] = [];
-  for (const a of answers) {
-    const lines = (a.answer ?? "").split("\n");
-    lines.forEach((line, i) => {
-      if (!keys.some((k) => line.toLowerCase().includes(k))) return;
-      out.push(line);
-      // 標題行（「### 4. 賽吉兒」「- **Raccoon AI**」）的說明在下面兩行
-      if (line.replace(/[#*\-\d.\s]/g, "").length <= 30) out.push(lines[i + 1] ?? "", lines[i + 2] ?? "");
-    });
-  }
-  return out.filter((l) => !HEDGE_LINE.test(l)).join("\n");
-}
-const HEDGE_LINE = /如果你不限定|也可以列入比較|可從中了解/;
-
-
 // 打分：句子裡有品牌名 +4；講別人怎麼看它（推薦、排行、媒體、醫師、口碑）+2；講產品特色 +1；衛教提醒（諮詢、不要、避免）-2
 const STRONG = /推薦|排行|No\.?\s?1|第一|媒體|醫師|婦產科|口碑|評價|熱銷|認證|得獎|銷售/i;
 const WEAK = /主打|特色|成分|配方|溫和|低敏|弱酸|專為|適合|強調|因為|理由|款式|無皂鹼|不含|添加|標示|擅長|專精|提供|案例/;
@@ -184,15 +130,6 @@ function EngineChip({ name, state }: { name: string; state: "yes" | "no" | "none
   );
 }
 
-function Line({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <p className="flex gap-3 text-[16px] leading-7 text-ink">
-      <span className="w-[4.5em] shrink-0 text-[14px] leading-7 text-ink2">{label}</span>
-      <span className="min-w-0">{children}</span>
-    </p>
-  );
-}
-
 // locked：私人帳號只看一句原因和 AI 推了誰，細節和建議換成聯絡我們（12-16）
 export function DiagnosisCards({ d, rec, locked }: { d: Diagnosis; rec: RecommendLike; table: BrandTable; locked?: boolean }) {
   const items = d.rows
@@ -246,13 +183,14 @@ export function DiagnosisCards({ d, rec, locked }: { d: Diagnosis; rec: Recommen
       // 可以怎麼做：別人的推薦文你控制不了，只給自己網站做得到的事
       // AI 推前兩名對手時講到哪幾類事，換成你網站上可以寫的項目
       const top = r.rivals.slice(0, 2);
-      const points = top.length ? reasonPoints(quote?.text ?? "", rivalLines(results as Answer[], top)) : [];
+      // 12-18 起由 AI 讀回答原文列出（lib/geo-content-match.ts rivalPoints）；舊報告沒有就不列，不再用關鍵字表硬對
+      const points = top.length ? m?.points ?? [] : [];
       const said = points.length ? `AI 推${top.join("、")}時講到${points.map((x) => x.label).join("、")}。` : "";
       let todoLead = "";
       let todos: string[] = [];
       if (r.reason.kind === "chose-others" && hasPage) {
         todoLead = `${said}在${pageName(m!.pageUrl, m!.pageTitle)}這頁：`;
-        todos = points.length ? points.map((x) => x.todo) : ["寫出適合哪些人、怎麼使用", "列出實際案例或推薦過你的人"];
+        todos = points.map((x) => x.todo);
       } else if (r.reason.advice && points.length) {
         // 沒有頁／頁沒回答這題：先講要新增或補哪一頁，再講那頁要寫什麼
         todoLead = `${r.reason.advice.replace(/[。.]\s*$/, "")}。${said}這頁可以寫：`;
@@ -260,26 +198,37 @@ export function DiagnosisCards({ d, rec, locked }: { d: Diagnosis; rec: Recommen
       } else if (r.reason.advice) {
         todos = [r.reason.advice];
       }
-      // 第一眼的短版：原因一句、要做什麼一句
+      // 第一眼：一句建議（要改哪頁、補什麼）＋一句小字講 AI 這題的情況
+      // 12-18 小積木：「原因」「沒讀到你的 X」「改 X 這頁 ＋價格＋案例」看不懂，應該直接給建議
       const choseOthers = r.reason.kind === "chose-others" && hasPage;
       const page = hasPage ? <PageLink url={m!.pageUrl} title={m!.pageTitle} /> : null;
-      const shortWhy: ReactNode = choseOthers ? (
-        pageSeen ? <>讀了 {page}，沒點你的名</> : <>沒讀到你的 {page}</>
+      const what = (labels: string[]) => labels.join("、");
+      const pointLabels = points.map((x) => x.label);
+      const fill = pointLabels.length ? pointLabels : missing;
+      const shortTodo: ReactNode = choseOthers ? (
+        fill.length ? <>在 {page} 這頁補上{what(fill)}。</> : null
       ) : r.reason.kind === "partial-page" && hasPage ? (
-        <>{page} 沒直接回答這題</>
+        <>在 {page} 補上{fill.length ? what(fill) : "這題的答案"}，讓這頁直接回答這個問題。</>
       ) : r.reason.kind === "no-page" ? (
-        "你網站沒有講這件事的頁"
-      ) : (
-        r.reason.detail
-      );
-      const shortTodo: ReactNode = choseOthers ? <>改 {page} 這頁</> : r.reason.advice ? r.reason.advice.replace(/^可以(先)?/, "").replace(/[。.]\s*$/, "") : null;
-      return { r, why, engines, shortWhy, shortTodo, labels: points.map((x) => x.label), todoLead, todos, rival, quote, rivals: top };
+        <>新增一頁直接回答這個問題{fill.length ? `，寫出${what(fill)}` : ""}。</>
+      ) : r.reason.advice ? (
+        r.reason.advice.replace(/^可以(先)?/, "")
+      ) : null;
+      const situation = choseOthers
+        ? `AI 回答這題${pageSeen ? "有讀到這頁，但沒推你" : "時沒用到這頁"}`
+        : r.reason.kind === "no-page"
+          ? "你網站目前沒有講這件事的頁"
+          : r.reason.kind === "partial-page" && hasPage
+            ? `${pageSeen ? "AI 有讀到這頁，但" : ""}這頁目前沒有直接回答這題`
+            : "";
+      const shortWhy = [situation, rivalsText ? `${choseOthers ? "" : "AI "}推的是 ${rivalsText}` : ""].filter(Boolean).join("，") + (situation || rivalsText ? "。" : "");
+      return { r, why, engines, shortWhy, shortTodo, labels: pointLabels, todoLead, todos, rival, quote, rivals: top };
     });
   const allNamed = d.rows.length - items.length;
 
   return (
     <div className="space-y-4">
-      {items.map(({ r, why, engines, shortWhy, shortTodo, labels, todoLead, todos, rival, quote, rivals }) => (
+      {items.map(({ r, why, engines, shortWhy, shortTodo, labels, todoLead, todos, rival, quote }) => (
         <section key={r.question} className="rounded-xl border border-line bg-card p-5">
           <h3 className="text-[18px] font-bold leading-snug text-ink">{r.question}</h3>
           <div className="mt-3 flex flex-wrap gap-2">
@@ -288,37 +237,19 @@ export function DiagnosisCards({ d, rec, locked }: { d: Diagnosis; rec: Recommen
             ))}
           </div>
 
-          <div className="mt-4 space-y-1.5">
-            <Line label="原因">
-              {shortWhy}
-            </Line>
-            {rivals.length > 0 && (
-              <Line label="AI 推了">
-                <strong>{rivals.join("、")}</strong>
-              </Line>
-            )}
-          </div>
-
           {locked && (
-            <div className="mt-4">
-              <LockStrip source="why" label="細節與建議" text="AI 為什麼推別人、你該改哪一頁、補什麼內容" />
-            </div>
-          )}
-          {shortTodo && !locked && (
-            <div className="mt-4 rounded-lg border border-lime/60 bg-lime/[.08] px-4 py-3">
-              <div className="min-w-0">
-                <p className="text-[14px] font-semibold text-[var(--goldInk)]">建議</p>
-                <p className="text-[16px] font-bold leading-8 text-ink">{shortTodo}</p>
-                {labels.length > 0 && (
-                  <div className="mt-1 flex flex-wrap gap-2">
-                    {labels.map((l) => (
-                      <span key={l} className="rounded-full border border-line bg-card px-3 py-0.5 text-[14px] text-ink">
-                        ＋{l}
-                      </span>
-                    ))}
-                  </div>
-                )}
+            <>
+              {shortWhy && <p className="mt-4 text-[16px] leading-7 text-ink">{shortWhy}</p>}
+              <div className="mt-4">
+                <LockStrip source="why" label="細節與建議" text="AI 為什麼推別人、你該改哪一頁、補什麼內容" />
               </div>
+            </>
+          )}
+          {!locked && (shortTodo || shortWhy) && (
+            <div className="mt-4 rounded-lg border border-lime/60 bg-lime/[.08] px-4 py-3">
+              <p className="text-[14px] font-semibold text-[var(--goldInk)]">建議</p>
+              {shortTodo && <p className="text-[16px] font-bold leading-8 text-ink">{shortTodo}</p>}
+              {shortWhy && <p className="mt-1 text-[15px] leading-7 text-ink2">{shortWhy}</p>}
             </div>
           )}
 
