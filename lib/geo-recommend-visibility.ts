@@ -467,7 +467,7 @@ function tokenSubset(short: string, long: string): boolean {
 
 // 每份回答分開抽，同一家會出現好幾種寫法（「船井」「船井生醫」「MIHONG 米鴻」「MIHONG」）。是不是同一家要看意思，
 // 交給 AI 一次看完整份名單；12-11 Simply 那份 MIHONG 3 次被算成 2 次。回傳「寫法 → 代表名」，失敗回空表，照舊用字面合併。
-async function groupSameBrand(names: string[], apiKey: string): Promise<Map<string, string>> {
+export async function groupSameBrand(names: string[], apiKey: string): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   if (names.length < 2) return out;
   const prompt = `下面是從幾份 AI 回答抽出來的品牌名單。請找出「同一個品牌的不同寫法」（中文名／英文名、簡稱／全名、有沒有帶公司或商品字）。

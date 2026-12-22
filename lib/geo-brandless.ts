@@ -68,7 +68,10 @@ export function merge(rv: RecommendVisibility, rv2: RecommendVisibility, repl: M
   const add = (n: RecommendedName, map: Map<number, number>) => {
     const answers = n.answers?.map((i) => map.get(i)).filter((i): i is number => i !== undefined);
     if (n.answers && !answers?.length) return; // 只出現在被換掉的題目裡
-    const k = n.name.trim().toLowerCase();
+    // 同一家在兩批回答裡寫法不同（「亞瑞特」「亞瑞特數位社群行銷 Arete」）：AI 判定的叫法（forms）對得上就算同一筆，不然次數會被拆開
+    const name = n.name.trim().toLowerCase();
+    const says = (x: RecommendedName, w: string) => !!x.forms?.some((f) => f.trim().toLowerCase() === w);
+    const k = merged.has(name) || n.isSelf ? name : ([...merged].find(([key, x]) => !x.isSelf && (says(x, name) || says(n, key)))?.[0] ?? name);
     const cur = merged.get(k);
     if (!cur) merged.set(k, { ...n, ...(answers ? { answers, count: answers.length } : {}) });
     else {

@@ -23,6 +23,22 @@ export const MAX_PICK = 3;
 // 在背景跑（/api/geo/tracker），跑完同時產生 GEO 進度表
 export const MAX_PICK_ADMIN = 60;
 
+// 伺服器在背景問，每 4 秒看好了沒；偶爾一次連不上不算失敗，連續 5 次才算
+export async function askRecommend<R>(jobId: string, body: { questions: string[]; replace?: string }): Promise<R> {
+  const res = await fetch("/api/geo/recommend", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jobId, ...body }) });
+  let data = await res.json();
+  if (!res.ok) throw new Error(data.error ?? "問 AI 失敗");
+  for (let miss = 0; !data.recommendVisibility; ) {
+    await new Promise((r) => setTimeout(r, 4000));
+    const g = await fetch(`/api/geo/recommend?jobId=${encodeURIComponent(jobId)}`).catch(() => null);
+    const d = await g?.json().catch(() => null);
+    if (d?.error) throw new Error(d.error);
+    if (d) [data, miss] = [d, 0];
+    else if (++miss >= 5) throw new Error("連線中斷，結果會存進報告，過幾分鐘重新整理就看得到");
+  }
+  return data.recommendVisibility as R;
+}
+
 export function QuestionPicker<R>({
   jobId,
   candidates,
@@ -98,29 +114,14 @@ export function QuestionPicker<R>({
         await submitAdmin();
         return;
       }
-      const res = await fetch("/api/geo/recommend", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ jobId, questions: picked }),
-      });
-      let data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "問 AI 失敗");
-      // 伺服器在背景問，每 4 秒看好了沒；偶爾一次連不上不算失敗，連續 5 次才算
-      for (let miss = 0; !data.recommendVisibility; ) {
-        await new Promise((r) => setTimeout(r, 4000));
-        const g = await fetch(`/api/geo/recommend?jobId=${encodeURIComponent(jobId!)}`).catch(() => null);
-        const d = await g?.json().catch(() => null);
-        if (d?.error) throw new Error(d.error);
-        if (d) [data, miss] = [d, 0];
-        else if (++miss >= 5) throw new Error("連線中斷，結果會存進報告，過幾分鐘重新整理就看得到");
-      }
+      const rv = await askRecommend<R>(jobId!, { questions: picked });
       track("recommend_ask", {
         questions: picked.length,
         ai: picked.filter((q) => ai.includes(q)).length,
         keyword: picked.filter((q) => keywords.includes(q)).length,
         custom: picked.filter((q) => custom.includes(q)).length,
       });
-      onDone(data.recommendVisibility as R);
+      onDone(rv);
     } catch (e) {
       setErr(e instanceof Error ? e.message : "問 AI 失敗");
     } finally {

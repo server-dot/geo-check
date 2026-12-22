@@ -49,6 +49,7 @@ import { ForumTags } from "@/components/report/ForumTags";
 import { knowsBrand } from "@/lib/geo-known-brand";
 import { SeoKeywords } from "@/components/report/SeoKeywords";
 import { OverviewBoard } from "@/components/report/OverviewBoard";
+import { SwapQuestion } from "@/components/report/SwapQuestion";
 import { MAX_PICK, MAX_PICK_ADMIN, QuestionPicker, type QuestionCandidates } from "@/components/report/QuestionPicker";
 import { type BrandTable, BrandRankTable, buildBrandTable, buildCitedPages, ChannelList, CitationTable, CitedPagesSection, DashSection, OverviewKpis, QuestionTable, ReportNav, SentimentSection, ShareDonut, shortEngine } from "@/components/report/ReportOverview";
 
@@ -2282,6 +2283,12 @@ export default function HomeClient({
                     renderDetail={(qi) => <ResponsesExplorer rec={recommend} table={brandTable} brandChecks={[]} selfName={reportBrand} siteUrl={reportHost} onlyQi={qi} />}
                   />
                   <p className="mt-2 text-[14px] text-ink3">AI 每次回答都不太一樣，隔幾天再問，結果可能會變。</p>
+                  {reportJobId && candidates && !repick && (
+                    <div className="mt-10">
+                      <h2 className="text-[21px] font-bold text-ink mb-3">換題目</h2>
+                      <SwapQuestion<RecommendVisibility> admin={!!me?.admin} jobId={reportJobId} asked={recommend.questions.map((q) => q.question)} candidates={candidates} onDone={setRecommendOverride} />
+                    </div>
+                  )}
                 </DashSection>
               </div>
             ) : (

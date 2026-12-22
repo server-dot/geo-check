@@ -6,6 +6,8 @@ import { askPickedQuestions } from '@/lib/geo-recommend-ask';
 import { LIMITS, clientIp, hoursLeft, takeDaily } from '@/lib/rate-limit';
 import { getSessionUser, isAdmin } from '@/lib/auth';
 import { lockRecommend } from '@/lib/report-lock';
+import { loadOwnReport } from '@/lib/report-access';
+import { swapNote, swapQuestion } from '@/lib/geo-swap-question';
 
 // 使用者勾好推薦題（網友問過的、AI 產生的，或自己寫的）按「問 AI」。2026-11-11 起健檢不自動問推薦題，
 // 一律走這支。剛跑完的健檢用記憶體裡的 job（有爬到的頁面，第 2 關能判斷）；
@@ -39,7 +41,7 @@ type Payload = {
 export async function POST(req: NextRequest) {
   const user = getSessionUser(req);
   if (!user) return NextResponse.json({ error: '請先用 Google 帳號登入', needLogin: true }, { status: 401 });
-  let body: { jobId?: unknown; questions?: unknown };
+  let body: { jobId?: unknown; questions?: unknown; replace?: unknown }; // replace＝只換這一題，questions 放新題（一題），其他題沿用
   try {
     body = await req.json();
   } catch {
@@ -76,10 +78,18 @@ export async function POST(req: NextRequest) {
     }
   }
   if (picked.length === 0) return NextResponse.json({ error: '至少勾一題' }, { status: 400 });
+  const from = typeof body.replace === 'string' ? body.replace : '';
+  if (from) {
+    const asked = data.recommendVisibility?.questions ?? [];
+    if (!asked.some((q) => q.question === from)) return NextResponse.json({ error: '找不到要換掉的那題，請重新整理再試。' }, { status: 400 });
+    if (picked.length !== 1) return NextResponse.json({ error: '一次換一題' }, { status: 400 });
+    if (asked.some((q) => q.question === picked[0].question)) return NextResponse.json({ error: '這題已經在報告裡了' }, { status: 400 });
+  }
   if (picked.length > MAX_PICKED_QUESTIONS) return NextResponse.json({ error: `一次最多問 ${MAX_PICKED_QUESTIONS} 題` }, { status: 400 });
 
   const key = `${user.email}|${jobId}`;
   const going = running.get(key);
+  if (from && going && !going.error && !going.rv) return NextResponse.json({ error: '上一次還在問，問完會自動存進報告，請晚點再換。' }, { status: 409 });
   if (going && !going.error && !going.rv) return NextResponse.json({ running: true }); // 重新整理後又按一次：接著等同一次，不重複花錢
 
   // 第一次問算在健檢裡，不扣次數；問過之後換題重問才算每日次數
@@ -98,6 +108,16 @@ export async function POST(req: NextRequest) {
   const state: RunState = {};
   running.set(key, state);
   void (async () => {
+    if (from) {
+      const rv = await swapQuestion({ data, from, to: picked[0], input, origin, ctx, apiKey });
+      // 要等好幾分鐘，存之前重讀：這段時間別的步驟（作戰清單、進度表…）存的東西不能被蓋掉
+      const cur = await loadOwnReport(req, jobId);
+      if (typeof cur === 'string') throw new Error(`存檔失敗：${cur}`);
+      const tracker = cur.data.geoTracker;
+      await cur.save({ recommendVisibility: rv, ...(tracker ? { geoTracker: { ...tracker, notes: [...tracker.notes, swapNote(rv, from, picked[0].question)] } } : {}) });
+      state.rv = rv;
+      return;
+    }
     const recommendVisibility = await askPickedQuestions({
       input,
       origin,
@@ -128,7 +148,7 @@ export async function POST(req: NextRequest) {
   })()
     .catch((e) => {
       console.error('geo-recommend', jobId, e);
-      state.error = '問 AI 的時候出錯了，請稍後再試。';
+      state.error = from ? '問 AI 的時候出錯了，原本那題還在，請稍後再試。' : '問 AI 的時候出錯了，請稍後再試。';
     })
     .finally(() => setTimeout(() => running.get(key) === state && running.delete(key), 30 * 60_000));
   return NextResponse.json({ running: true });
