@@ -1,4 +1,5 @@
 import { parse, HTMLElement as NHTMLElement } from 'node-html-parser';
+import { fetchPastChallenge } from './challenge-page';
 import { guardedFetch } from './geo-url-guard';
 
 // ── GEO 深度健檢：全站爬蟲層 ────────────────────────────
@@ -337,10 +338,11 @@ export async function crawlSite(
       const facts = await Promise.all(
         batch.map(async ({ url, depth }) => {
           try {
-            const res = await fetchWithTimeout(url);
+            const { res, html, challenged } = await fetchPastChallenge(() => fetchWithTimeout(url), readTextCapped);
             const ct = res.headers.get('content-type') ?? '';
             if (!ct.includes('html')) return emptyFacts(url, depth, res.status, res.ok, origin, false, true);
-            return extractPageFacts(await readTextCapped(res), url, depth, res.status, res.ok, origin);
+            if (challenged) return emptyFacts(url, depth, 0, false, origin);
+            return extractPageFacts(html, url, depth, res.status, res.ok, origin);
           } catch {
             return emptyFacts(url, depth, 0, false, origin);
           }
@@ -387,10 +389,11 @@ export async function crawlSite(
       const facts = await Promise.all(
         batch.map(async (url) => {
           try {
-            const res = await fetchWithTimeout(url);
+            const { res, html, challenged } = await fetchPastChallenge(() => fetchWithTimeout(url), readTextCapped);
             const ct = res.headers.get('content-type') ?? '';
             if (!ct.includes('html')) return emptyFacts(url, 1, res.status, res.ok, origin, true, true);
-            return extractPageFacts(await readTextCapped(res), url, 1, res.status, res.ok, origin, true);
+            if (challenged) return emptyFacts(url, 1, 0, false, origin, true);
+            return extractPageFacts(html, url, 1, res.status, res.ok, origin, true);
           } catch {
             return emptyFacts(url, 1, 0, false, origin, true);
           }

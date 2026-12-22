@@ -399,29 +399,6 @@ export async function runVisibilityQueries(
 
 export { cleanBrandName, selfShortName }; // 搬到 geo-self-name（前端也要用，那支不能碰到 node:fs）
 
-// 從一段文字猜一個能拿去問 AI 的品牌名稱：中文站標題／機構名常見「品牌｜賣點｜賣點」這種疊法，
-// 取第一段最接近真實品牌名稱；沒有分隔符就整段用（截斷避免整句拿去問）。
-function firstSegment(text: string): string {
-  const first = text.split(/[|｜\-–—:：·・•]/)[0]?.trim() ?? '';  // 「Round2 Hair Salon · 質感美髮沙龍」
-  return (first || text.trim()).slice(0, 30);
-}
-
-// <title> 是 SEO 文案，常把行銷詞疊在品牌名前面（例如「SEO GEO專業團隊｜...｜積木媒體行銷」），
-// 猜出來的「品牌名」其實是句廣告詞。JSON-LD 的 Organization/LocalBusiness.name 是站方明確
-// 標記給機器看的機構名，順序通常才是「品牌在前」，可信度高於 <title>，優先使用。
-export function guessBrandName(title: string, orgName?: string): string {
-  const org = orgName?.trim() ? cleanBrandName(firstSegment(orgName)) : '';
-  if (org && !isGenericName(org)) return org;
-  const t = cleanBrandName(firstSegment(title));
-  return isGenericName(t) ? '' : t;
-}
-
-// 「主頁」「首頁」「官方網站」不是品牌名。11-11 康寶 knorr.com/tw 的 <title> 跟機構名都只寫「主頁」，
-// 拿去問 AI 變成「主頁是什麼品牌」。這種要另外判斷（geo-recommend-visibility resolveBrandName）
-export function isGenericName(name: string): boolean {
-  return /^(主頁|首頁|首页|主页|home|home ?page|index|首頁 ?\/ ?home|官方網站|官方网站|官網|官网|網站首頁|welcome|歡迎光臨|untitled)$/i.test(name.trim());
-}
-
 export async function checkBrandVisibility(brandName: string, origin: string, askName?: string): Promise<BrandVisibilityResult[]> {
   if (!brandName) return [];
 

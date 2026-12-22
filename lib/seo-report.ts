@@ -6,6 +6,7 @@
 
 import { gunzipSync } from 'node:zlib';
 import { parse } from 'node-html-parser';
+import { fetchPastChallenge } from './challenge-page';
 import { extractPageFacts, fetchWithTimeout, readTextCapped, type PageFacts } from './geo-audit-crawler';
 import { guardedFetch } from './geo-url-guard';
 import { renderedHtml } from './rendered-html';
@@ -74,8 +75,10 @@ interface Fetched {
 }
 async function fetchPage(url: string, origin: string, kind: Kind): Promise<Fetched> {
   try {
-    const res = await fetchWithTimeout(url, 15000);
-    const html = res.ok ? await readTextCapped(res) : '';
+    const got = await fetchPastChallenge(() => fetchWithTimeout(url, 15000), readTextCapped);
+    const res = got.res;
+    // 重抓還是主機等待頁：內容留空，不拿來檢查，也不算打不開
+    const html = got.challenged || !res.ok ? '' : got.html || (await readTextCapped(res).catch(() => ''));
     return { url, kind, status: res.status, finalUrl: res.url || url, html, facts: html ? extractPageFacts(html, url, 1, res.status, res.ok, origin) : null };
   } catch {
     return { url, kind, status: 0, finalUrl: url, html: '', facts: null };

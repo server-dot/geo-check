@@ -12,9 +12,9 @@ import {
 import { analyzeContentVisibility, type ContentVisibility } from '@/lib/geo-content-visibility';
 import { detectWaf, type WafHint } from '@/lib/geo-waf-fingerprint';
 import { probeBotAccess, type ProbeResult } from '@/lib/geo-bot-probe';
-import { checkBrandVisibility, guessBrandName } from '@/lib/geo-brand-visibility';
+import { checkBrandVisibility } from '@/lib/geo-brand-visibility';
 import { buildRecommendCandidates } from '@/lib/geo-real-questions';
-import { identifyBrand, resolveBrandName, type RecommendInput } from '@/lib/geo-recommend-visibility';
+import { identifyBrand, type RecommendInput } from '@/lib/geo-recommend-visibility';
 import { markWrongEntity } from '@/lib/geo-answer-subject';
 import { extractProfile } from '@/lib/geo-brand-profile';
 import { extractSentiment, fetchReviewAnswers, selfShortName, sentimentInputs } from '@/lib/geo-sentiment';
@@ -151,8 +151,8 @@ async function checkLlmsTxt(origin: string): Promise<{ exists: boolean | null; t
 
 // 「AI 引擎可達性」這層：robots.txt bot 存取、內容可視性、Content Signals、llms.txt。
 // 秒級跑完，是原本 geo-check MVP 的四項檢測，維持同一套邏輯不變。
-// withBrand：GEO 才要拿品牌名去問 AI「你認得這個品牌嗎」（會燒 API）；SEO 不問
-async function runEngineChecks(origin: string, withBrand: boolean): Promise<EngineResult> {
+// 品牌題不在這裡問：要先由 AI 判斷品牌名（readHome），在背景跑（runGeo）
+async function runEngineChecks(origin: string): Promise<EngineResult> {
   const [robots, homepage, llmsTxtFetch] = await Promise.all([
     fetchRobots(origin),
     fetchHomepage(origin),
@@ -168,16 +168,10 @@ async function runEngineChecks(origin: string, withBrand: boolean): Promise<Engi
     ? analyzeContentVisibility(homepage.html)
     : null;
 
-  // 兩個都要打外部網路、彼此不相依，並行跑省時間：
-  // 1. 政策層判定「允許」的 bot，真的用它的 User-Agent 打一次網站，把推論變成實測
-  //    （政策已經擋掉的不用測——守規矩的爬蟲本來就不會硬闖）
-  // 2. 拿偵測到的品牌名稱去問 Perplexity「你知道這是誰嗎」，看回答有沒有引用自己的網站——
-  //    比「AI 讀不讀得到」更進一步：「AI 真的知不知道你」
+  // 政策層判定「允許」的 bot，真的用它的 User-Agent 打一次網站，把推論變成實測
+  // （政策已經擋掉的不用測——守規矩的爬蟲本來就不會硬闖）
   const toVerify = policyResults.filter((r) => r.status === 'allowed' && !isPolicyOnly(r.ua));
-  const [probes, brandVisibility] = await Promise.all([
-    toVerify.length > 0 ? probeBotAccess(origin, toVerify.map((r) => r.ua)) : Promise.resolve(new Map<string, ProbeResult>()),
-    withBrand ? checkBrandVisibility(guessBrandName(visibility?.title ?? '', visibility?.orgName), origin) : Promise.resolve([]),
-  ]);
+  const probes = toVerify.length > 0 ? await probeBotAccess(origin, toVerify.map((r) => r.ua)) : new Map<string, ProbeResult>();
 
   const results = policyResults.map((r) => {
     const probe = probes.get(r.ua);
@@ -204,7 +198,7 @@ async function runEngineChecks(origin: string, withBrand: boolean): Promise<Engi
     visibilityNote: homepage.note,
     contentSignals,
     llmsTxt,
-    brandVisibility,
+    brandVisibility: [],
   };
 }
 
@@ -273,14 +267,14 @@ export async function POST(req: NextRequest) {
   const startedAt = Date.now();
   try {
     try {
-      engine = await runEngineChecks(origin, false);
+      engine = await runEngineChecks(origin);
     } catch (err) {
       // 不少台灣站的憑證只簽了 www（例：foreverrelove.com.tw），使用者打裸網域就連不上。
       // 2026-11-10 原本只回「試試改成 www」，但錯誤訊息常沒被看到、使用者以為按鈕壞了；直接幫他改成 www 再試一次。
       if (!/certificate|altnames|ERR_TLS/i.test(String((err as { cause?: { code?: string; message?: string } })?.cause?.code ?? '') + String((err as { cause?: { message?: string } })?.cause?.message ?? '')) || host.startsWith('www.')) throw err;
       const www = new URL(origin);
       www.hostname = `www.${www.hostname}`;
-      engine = await runEngineChecks(www.origin, false);
+      engine = await runEngineChecks(www.origin);
       origin = www.origin;
       host = www.host;
     }
@@ -296,8 +290,9 @@ export async function POST(req: NextRequest) {
   // ── 背景執行（不 await，讓請求先回 jobId）──
   void (async () => {
     try {
+      const home = await readHome(job.id, origin, engine);
       if (kind === 'seo') await runSeo(job.id, origin, startedAt);
-      else await runGeo(job.id, origin, engine, startedAt);
+      else await runGeo(job.id, origin, home.engine, startedAt, home.identity);
     } catch (e) {
       await releaseAudit(user.email, kind).catch(() => {});
       updateAuditJob(job.id, { status: 'failed', error: e instanceof Error ? e.message : String(e), message: '健檢失敗' });
@@ -371,14 +366,29 @@ function serviceText(pages: { url: string; title: string; ok: boolean; nonHtml?:
   return titles.length > 0 ? [`全部分類與商品：${titles.join('、')}`, ...bodies].join('\n\n') : '';
 }
 
-async function runGeo(jobId: string, origin: string, engine: EngineResult, startedAt: number) {
+// 首頁是不是真的官網、品牌叫什麼，都由 AI 讀了判斷，程式不猜。AI 說不是官網（404、主機等待頁、維護中）就隔幾秒重抓再判，
+// 重抓三次都不是、或 AI 沒回應就停在這裡（還沒開始花錢問 AI）。12-22 首頁剛好抓到主機等待頁，整份報告把積木行銷認成「One moment」。
+const HOME_WAITS = [5000, 20000, 40000];
+async function readHome(jobId: string, origin: string, engine: EngineResult) {
+  for (let i = 0; ; i++) {
+    const vis = engine.visibility;
+    if (!vis) return { engine, identity: {} };
+    const identity = await identifyBrand(vis, origin, '', process.env.OPENROUTER_API_KEY);
+    if (identity.failed) throw new Error('這次沒有判斷出品牌名，先停下來免得整份報告認錯。沒有扣次數，請過幾分鐘再試。');
+    if (!identity.notSite) return { engine, identity };
+    if (i >= HOME_WAITS.length) throw new Error(`首頁抓到的是「${identity.notSite}」，不是官網內容，所以先停下來。這次沒有扣次數，請確認網站打得開再測一次。`);
+    updateAuditJob(jobId, { message: `官網暫時擋住（${identity.notSite}），${HOME_WAITS[i] / 1000} 秒後重抓…` });
+    await new Promise((r) => setTimeout(r, HOME_WAITS[i]));
+    const again = await fetchHomepage(origin);
+    if (again.html) engine = { ...engine, visibility: analyzeContentVisibility(again.html), visibilityNote: again.note };
+    updateAuditJob(jobId, { engine });
+  }
+}
+
+async function runGeo(jobId: string, origin: string, engine: EngineResult, startedAt: number, identity: Awaited<ReturnType<typeof identifyBrand>>) {
   const vis = engine.visibility;
   const apiKey = process.env.OPENROUTER_API_KEY;
-  // 標題／機構名是「主頁」這種通用字時，請 AI 從首頁判斷真正的品牌名（康寶 knorr.com/tw）
-  const guessed = vis ? await resolveBrandName(vis, origin, apiKey) : '';
-  const identity = vis ? await identifyBrand(vis, origin, guessed, apiKey) : {};
-  // 品牌名以 AI 讀官網判斷的為準，從標題切出來的（「MIRAE 未來美－官方網站&」）只在 AI 沒回應時用
-  const brandName = identity.displayName || guessed;
+  const brandName = identity.displayName ?? '';
   const recommendInput: RecommendInput | null = vis
     ? {
         brandName,

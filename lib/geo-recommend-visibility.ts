@@ -1,4 +1,4 @@
-import { runVisibilityQueries, hostnameOf, isSameSite, guessBrandName, cleanBrandName, siteStem, selfShortName, type VisibilityAnswer } from './geo-brand-visibility';
+import { runVisibilityQueries, hostnameOf, isSameSite, cleanBrandName, siteStem, selfShortName, type VisibilityAnswer } from './geo-brand-visibility';
 import type { RealQuestionSource } from './geo-real-questions';
 import { SITE_URL } from '@/lib/site';
 import type { ContentMatch } from './geo-content-match';
@@ -252,38 +252,6 @@ export async function generateRecommendQuestions(input: RecommendInput, apiKey: 
 // 11-11 康寶實測：題目全變成「家常菜食譜網站推薦」「洋蔥切法推薦」，AI 當然不會推一個調味料品牌。出題三處共用這條
 export const PRODUCT_NOT_CONTENT = `- 品牌官網上的食譜、文章、教學、部落格、實測心得是行銷內容，不是它賣的東西（例如網站寫了一篇「AI 短劇怎麼做」，不代表它賣 AI 短劇製作）。要找的是這個品牌實際販售的商品或服務類別（看選單或分類裡的「產品」「商品」「服務」，以及商品名，例如調味料品牌→「雞粉」「高湯塊」「濃湯」，不是「家常菜食譜」）。`;
 
-// 品牌名：先用標題／機構名猜；猜到的是「主頁」這種通用字（或空的）才請 AI 讀首頁判斷。
-// 回「中文名 英文名」（康寶 Knorr）：AI 回答多半寫中文，只給英文會比對不到「有沒有推薦你」
-export async function resolveBrandName(
-  vis: { title: string; orgName?: string; description: string; h1: string[]; preview: string },
-  origin: string,
-  apiKey: string | undefined,
-): Promise<string> {
-  const guess = guessBrandName(vis.title, vis.orgName);
-  if (guess || !apiKey) return guess || siteStem(origin);
-  const prompt = `下面是一個網站首頁的資訊。這個網站是哪個品牌、公司或店家的？
-
-【網址】${origin}
-【網站標題】${vis.title || '（無）'}
-【網站描述】${vis.description || '（無）'}
-【主標題】${vis.h1.join('／') || '（無）'}
-【首頁純文字開頭】
-${vis.preview.slice(0, 800) || '（無）'}
-
-規則：
-- 回一般台灣人怎麼稱呼這個品牌。有中文名也有英文名就寫「中文 英文」（例如「晨禾 Morni」），只有一種就寫一種。
-- 不要加「官網」「官方網站」「台灣」這類字，不要寫標語。
-
-只回傳 JSON：{"brand":"…"}`;
-  try {
-    const parsed = parseJson<{ brand?: unknown }>(await askJson(prompt, apiKey, 100));
-    const b = typeof parsed?.brand === 'string' ? parsed.brand.trim().slice(0, 30) : '';
-    return b || siteStem(origin);
-  } catch {
-    return siteStem(origin);
-  }
-}
-
 // 品牌要怎麼寫去問 AI 才不會被認成別的東西、還有哪些叫法算你。
 // 12-10 Simply 新普利：程式把名字切成「Simply」去問，Google 回「簡單地、簡直、只不過」；m2 美度變成貨幣供給量和 Apple M2 晶片，
 // HH、ALL IN、X 也一樣。AI 只寫「新普利」時又認不出是自家。哪段是品牌名、哪段是品類詞要看內容，交給 AI 判斷，不用規則切。
@@ -293,19 +261,22 @@ export async function identifyBrand(
   origin: string,
   brandName: string,
   apiKey: string | undefined,
-): Promise<{ displayName?: string; askName?: string; aliases?: string[] }> {
-  if (!apiKey || !brandName) return {};
+): Promise<{ displayName?: string; askName?: string; aliases?: string[]; notSite?: string; failed?: boolean }> {
+  if (!apiKey) return {};
   const site = [vis.title, vis.orgName, vis.description, vis.h1.join('／'), vis.preview.slice(0, 1200)].filter(Boolean).join('\n');
   const prompt = `下面是一個台灣品牌的官網資訊。我要拿品牌名去問 AI 和 Google「○○ 是什麼」，名字不能被認成別的東西。
 
 【網址】${origin}
-【程式猜的品牌名】${brandName}
 【官網文字】
 ${site}
 
-請回傳三項：
+先判斷 page：抓到的這頁是不是這個品牌真正的網站內容。
+- 錯誤頁（404、找不到網頁）、主機的等待或驗證頁、維護中、網域停放或出售、伺服器預設頁：page 寫 "no"，why 用 10 個字以內說是什麼頁，其他欄位留空。
+- 只要標題或文字看得出是哪個品牌的網站，就算文字很少，也是 "yes"。品牌名剛好像錯誤訊息，但內容是在介紹自己的商品或服務，也是 "yes"。
+
+page 是 yes 才回傳下面三項：
 0. name：這個品牌叫什麼名字，會直接當成報告標題給品牌自己的人看。
-- 讀官網文字判斷，不要照抄【程式猜的品牌名】，那是從網頁標題切出來的，常黏著別的字。
+- 讀官網文字判斷，不要整段照抄網頁標題，標題常黏著標語和別的字。
 - 只要品牌名本身。它賣的東西（品類詞）、商品名、系列名、型號、標語、「官網」都不是品牌名（「晨禾Morni燕麥官方網站」→「晨禾 Morni」）。
 - 但品類詞本來就是店名或公司名的一部分、拿掉就不是這家的，要留著（「鼎泰豐小籠包」→「鼎泰豐」；「阿明髮廊」→「阿明髮廊」）。
 - 官網上同時有中文名和英文名就一起寫，中間空一格。
@@ -319,23 +290,26 @@ ${site}
 - 不要放商品名、公司名、網址。沒有就給空陣列。
 - 三項用到的品牌名都要是官網文字裡真的有出現的。
 
-只回傳 JSON：{"name":"…","ask":"…","aliases":["…"]}`;
-  try {
-    const p = parseJson<{ name?: unknown; ask?: unknown; aliases?: unknown }>(await askJson(prompt, apiKey, 200, 'openai/gpt-4.1')); // mini 會把「乳清」這種品類詞當成別名（12-10 實測）
-    return checkedIdentity(p, brandName, `${site}\n${brandName}`);
-  } catch {
-    return {};
+只回傳 JSON：{"page":"yes|no","why":"…","name":"…","ask":"…","aliases":["…"]}`;
+  // 沒回應就再問一次；兩次都沒有就回 failed，由呼叫端停下來，不拿標題切出來的字頂替（12-22「One moment」就是這樣變成品牌名）
+  for (let i = 0; i < 2; i++) {
+    try {
+      const p = parseJson<{ page?: unknown; why?: unknown; name?: unknown; ask?: unknown; aliases?: unknown }>(await askJson(prompt, apiKey, 250, 'openai/gpt-4.1')); // mini 會把「乳清」這種品類詞當成別名（12-10 實測）
+      if (p?.page === 'no') return { notSite: typeof p.why === 'string' && p.why.trim() ? p.why.trim().slice(0, 20) : '不是官網內容' };
+      if (p?.page === 'yes' && typeof p.name === 'string' && p.name.trim()) return checkedIdentity(p, brandName, `${site}\n${brandName}`);
+    } catch {}
   }
+  return { failed: true };
 }
 
 // AI 回的名字要對得上官網：ask 至少有一段出現在官網文字裡，aliases 每個都要整段出現；英文太短（HH、m2）的叫法會誤中別的字，不收
 export function checkedIdentity(p: { name?: unknown; ask?: unknown; aliases?: unknown } | null, brandName: string, site: string): { displayName?: string; askName?: string; aliases?: string[] } {
   const text = compact(site);
-  // 品牌名由 AI 判斷，程式只核對每一段官網真的有寫，不改它的答案
+  // 品牌名由 AI 判斷，程式不否決、不改它的答案
   const name = typeof p?.name === 'string' ? p.name.trim() : '';
-  const nameOk = [...name].length >= 1 && [...name].length <= 30 && name.split(/\s+/).every((w) => text.includes(compact(w)));
+  const nameOk = name.length > 0;
   const ask = typeof p?.ask === 'string' ? cleanBrandName(p.ask.trim()) : '';
-  const first = compact(selfShortName(brandName));
+  const first = compact(selfShortName(brandName || name));
   const askOk = ask.length >= 2 && [...ask].length <= 24 && ask.split(/\s+/).some((w) => compact(w).length >= 2 && (compact(w) === first || text.includes(compact(w))));
   const aliases = (Array.isArray(p?.aliases) ? p.aliases : [])
     .filter((a): a is string => typeof a === 'string')

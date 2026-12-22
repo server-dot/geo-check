@@ -1,3 +1,4 @@
+import { isChallengePage } from './challenge-page';
 import { detectWaf } from './geo-waf-fingerprint';
 import { guardedFetch } from './geo-url-guard';
 
@@ -28,6 +29,8 @@ async function probeOne(origin: string, ua: string): Promise<ProbeResult> {
       headers: { 'User-Agent': ua, Accept: 'text/html,application/xhtml+xml,*/*' },
       signal: controller.signal,
     });
+    // 等待頁也回 200，不能算進得去；但它常是偶發的，所以是「無法判斷」不是「被擋」
+    if (res.ok && isChallengePage((await res.text()).slice(0, 500_000))) return { reachable: null, httpStatus: res.status, note: '實測拿到的是主機防護的等待頁，無法判斷' };
     if (res.ok) return { reachable: true, httpStatus: res.status, note: `實測回應 HTTP ${res.status}，請求真的進得去` };
 
     const waf = detectWaf(res.headers);
