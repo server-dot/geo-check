@@ -73,7 +73,7 @@ export function merge(rv: RecommendVisibility, rv2: RecommendVisibility, repl: M
     if (!cur) merged.set(k, { ...n, ...(answers ? { answers, count: answers.length } : {}) });
     else {
       const all = [...new Set([...(cur.answers ?? []), ...(answers ?? [])])].sort((a, b) => a - b);
-      merged.set(k, { ...cur, isSelf: cur.isSelf || n.isSelf, engines: [...new Set([...cur.engines, ...n.engines])], answers: all, count: all.length });
+      merged.set(k, { ...cur, isSelf: cur.isSelf || n.isSelf, engines: [...new Set([...cur.engines, ...n.engines])], answers: all, count: all.length, ...(cur.forms || n.forms ? { forms: [...new Set([...(cur.forms ?? []), ...(n.forms ?? [])])] } : {}) });
     }
   };
   rv.names.forEach((n) => add(n, oldMap));

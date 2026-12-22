@@ -67,8 +67,8 @@ function keysOf(name: string): string[] {
 }
 
 // AI 在推薦題回答裡講這家的那幾行，給模型認清是哪一家（同名的很多）
-function describe(name: string, answers: string[]): string {
-  const keys = keysOf(name);
+function describe(name: string, answers: string[], forms?: string[]): string {
+  const keys = forms ? forms.map((f) => f.toLowerCase()) : keysOf(name);
   if (keys.length === 0) return '';
   const out: string[] = [];
   for (const a of answers) {
@@ -122,7 +122,7 @@ export async function buildRivalMap(
   const all = rv.names
     .filter((n) => !n.isSelf && n.kind !== 'channel')
     .slice(0, 60)
-    .map((n) => ({ name: n.name, text: describe(n.name, answers) }));
+    .map((n) => ({ name: n.name, text: describe(n.name, answers, n.forms) }));
   if (all.length < 3 || !process.env.SERPER_API_KEY) return null;
 
   const self = [input.title, input.description, input.services?.slice(0, 600)].filter(Boolean).join('\n').slice(0, 900);

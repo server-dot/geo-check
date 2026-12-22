@@ -1,4 +1,4 @@
-import { ownerOf } from './geo-compare';
+import { bare } from './geo-compare';
 import { brandTokens } from './geo-rival-facts';
 import { askJson, parseJson } from './geo-recommend-visibility';
 import type { DimScore, RivalMap } from './geo-rival-map';
@@ -12,6 +12,43 @@ import type { DimScore, RivalMap } from './geo-rival-map';
 //      句子裡真的有這一項的字。只用找字的話，「淨味、嫩白等進階訴求較少」「若期待美白會覺得樸素」都會被算成有（11-27 施巴 86 分）
 //   3. 分數＝有的項數 ÷ 清單項數 × 100；每一項都留原文出處
 // 不加權：沒有依據說哪家 AI 比較準。
+
+// 這句在回答裡的哪一行、那一行在講哪一家
+function ownerOf(answer: string, quote: string, brands: string[]): string[] | null {
+  const lines = answer.split('\n');
+  const q = bare(quote);
+  const at = lines.findIndex((l) => bare(l).includes(q));
+  if (at < 0) return null;
+  const line = lines[at];
+  const inLine = (t: string) => brands.filter((b) => mentions(t, b));
+  if (line.trim().startsWith('|')) {
+    const cellsOf = (l: string) => l.trim().replace(/^\||\|$/g, '').split('|');
+    const cells = cellsOf(line);
+    const row = inLine(cells[0]);
+    if (row.length > 0) return row;
+    // 品牌在欄標題
+    let h = at;
+    while (h > 0 && lines[h - 1].trim().startsWith('|')) h--;
+    const col = cells.findIndex((c) => bare(c).includes(q));
+    const head = cellsOf(lines[h])[col] ?? '';
+    return inLine(head);
+  }
+  // 句子裡有品牌就看離引文最近、在它前面的那個；沒有就往上找最近一個標題或段落開頭
+  const pos = line.indexOf(quote.slice(0, 6));
+  const before = pos > 0 ? line.slice(0, pos + quote.length) : line;
+  const own = inLine(before);
+  if (own.length === 1) return own;
+  if (own.length > 1) {
+    const last = own.map((b) => ({ b, i: Math.max(...brandTokens(b).map((k) => lower(before).lastIndexOf(k))) })).sort((x, y) => y.i - x.i)[0];
+    return [last.b];
+  }
+  for (let i = at - 1; i >= 0 && i > at - 25; i--) {
+    const found = inLine(lines[i]);
+    if (found.length === 1) return found;
+    if (found.length > 1 && /^#|^\*\*/.test(lines[i].trim())) return null;
+  }
+  return null;
+}
 
 export interface StanceFeature { tag: string; words: string[] }
 export interface StanceAxis { low: string; high: string; features?: StanceFeature[] }

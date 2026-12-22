@@ -1,3 +1,4 @@
+import { brandMatcher, compact, selfForms, splitByBrand } from './brand-forms';
 import { runVisibilityQueries, hostnameOf, isSameSite, cleanBrandName, siteStem, selfShortName, type VisibilityAnswer } from './geo-brand-visibility';
 import type { RealQuestionSource } from './geo-real-questions';
 import { SITE_URL } from '@/lib/site';
@@ -83,6 +84,9 @@ export interface RecommendedName {
   // 點名它的回答在「題目依序攤平」之後的位置（questions[0].results 先、再 questions[1]…）。
   // 報告要做「每題你 vs 對手」「各引擎點名幾次」都靠這個；舊的快取結果沒有這欄。
   answers?: number[];
+  // 哪些寫法單獨出現就確定是這家（AI 判定，見 brandForms）。畫面標示、挑理由句、認官網都用這份，不要自己拆字。
+  // 12-22 以前的報告沒有，第一次打開時補（見 geo-backfill-name）
+  forms?: string[];
 }
 
 export interface RecommendVisibility {
@@ -485,6 +489,104 @@ ${names.map((n, i) => `(${i}) ${n}`).join('\n')}
   return out;
 }
 
+// 每一家的叫法：哪些寫法單獨出現，就確定是在講它。「亞瑞特數位社群行銷 Arete」的 Arete 算，「Pinpoint 行銷」的「行銷」不算——
+// 這要看懂意思才分得出來，交給 AI；程式只核對這個寫法真的是名字的一部分、也真的出現在回答裡（防編造）。
+// 失敗回空表：報告沒有 forms，畫面只認全名，下次打開再補。
+export async function brandForms(brands: { name: string; seen?: string[] }[], answers: string[], apiKey: string): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>();
+  const BATCH = 40;
+  const texts = answers.map(compact);
+  const starts: number[] = [];
+  for (let s = 0; s < brands.length; s += BATCH) starts.push(s);
+  await Promise.all(
+    starts.map(async (start) => {
+      const part = brands.slice(start, start + BATCH);
+      const spell = part.map((b) => [...new Set([b.name, ...(b.seen ?? [])])]);
+      const prompt = `下面是 AI 回答裡提到的品牌、公司、人或網站，斜線隔開的是同一家的不同寫法。請替每一家列出「單獨出現在文章裡，讀者就能確定是在講這一家」的叫法。
+
+${spell.map((s, i) => `(${i}) ${s.join(' / ')}`).join('\n')}
+
+規則：
+- 叫法只能從上面的寫法取：整個名字、其中的中文名、英文名、去掉公司或行業字的簡稱、括號裡的別名或人名。照抄，不要翻譯、不要自己造。
+- 一般字詞不能單獨當叫法：行業字（行銷、數位、科技、設計、影像、學院）、品類字（線上課程、短影音、凝露）、通用英文字（Digital、Studio、Marketing、Cross、Academy、Group）、地名。去掉這些字之後如果只剩一般字詞，就只列整個名字。
+- 名字裡借用了別家大品牌或平台的字（「TikTok Academy」的 TikTok、「Meta 官方認證資源」的 Meta），那個字不能單獨當叫法。
+- 不確定就不要列，寧可少列。
+- 每一家都要回，整個名字一定要列。
+
+只回傳 JSON：{"brands":[{"id":0,"forms":["…","…"]}]}`;
+      const p = parseJson<{ brands?: { id?: unknown; forms?: unknown }[] }>(await askJson(prompt, apiKey, 3500, 'openai/gpt-4.1').catch(() => ''));
+      for (const r of Array.isArray(p?.brands) ? p!.brands! : []) {
+        const i = Number(r.id);
+        if (!part[i] || !Array.isArray(r.forms)) continue;
+        const whole = spell[i].map(compact);
+        const ok = r.forms
+          .filter((f): f is string => typeof f === 'string')
+          .map((f) => f.trim())
+          .filter((f) => compact(f).length >= 2 && whole.some((w) => w.includes(compact(f))) && texts.some((t) => t.includes(compact(f))));
+        out.set(part[i].name, [...new Set([...spell[i], ...ok])]);
+      }
+    }),
+  );
+  return dropMisreads(out, answers, apiKey);
+}
+
+// 短叫法會撞到一般句子（店名「有木」↔「已經有木桌板」），光看名字判斷不出來：把它單獨出現的句子拿給 AI 看，
+// 只要有一處不是在講那家，這個叫法就不用（寧可少標）。這一步失敗，短叫法全部不用。
+const SHORT_FORM = 4;
+async function dropMisreads(forms: Map<string, string[]>, answers: string[], apiKey: string): Promise<Map<string, string[]>> {
+  const text = answers.join('\n').replace(/\s+/g, ' ');
+  const items: { brand: string; form: string; at: string }[] = [];
+  for (const [brand, list] of forms) {
+    for (const form of list) {
+      // 全名只有兩個字的也要看（店名就叫「有木」）
+      if ([...compact(form)].length > (form === brand ? 2 : SHORT_FORM)) continue;
+      const longer = list.filter((x) => x !== form && x.toLowerCase().includes(form.toLowerCase()));
+      const seen = new Set<string>();
+      for (const s of splitByBrand(text, brandMatcher([], [form, ...longer])).reduce<{ pos: number; hits: number[] }>((acc, seg) => {
+        if (seg.who && compact(seg.text) === compact(form)) acc.hits.push(acc.pos);
+        return { pos: acc.pos + seg.text.length, hits: acc.hits };
+      }, { pos: 0, hits: [] }).hits) {
+        const at = `${text.slice(Math.max(0, s - 12), s)}【${text.slice(s, s + form.length)}】${text.slice(s + form.length, s + form.length + 12)}`;
+        if (!seen.has(at)) items.push({ brand, form, at });
+        seen.add(at);
+      }
+    }
+  }
+  if (items.length === 0) return forms;
+  const bad = new Set<string>();
+  const checked = new Set<number>();
+  const BATCH = 80;
+  const starts: number[] = [];
+  for (let s = 0; s < items.length; s += BATCH) starts.push(s);
+  await Promise.all(
+    starts.map(async (start) => {
+      const part = items.slice(start, start + BATCH);
+      const prompt = `下面每一條是文章裡的一小段，【】框起來的字，是不是在指後面寫的那個品牌（公司、人、網站）？
+
+${part.map((x, i) => `(${i}) …${x.at}… ← ${x.brand}`).join('\n')}
+
+- 框起來的字其實是一般詞、是前後字剛好連在一起、或是在講別的東西，算「不是」。
+- 網址裡出現、或是品牌名後面接商品名，仍然算「是」。
+
+每一條都要回：read 寫把【】連同前後字讀順之後，那個位置實際是什麼詞（10 字內），ok 填 true（是在指那個品牌）或 false。
+只回傳 JSON：{"rows":[{"id":編號,"read":"…","ok":布林值}]}`;
+      // 12-22 不要在格式裡放編號範例：原本寫 {"no":[3,8]}，模型每次都照抄 3 和 8
+      const p = parseJson<{ rows?: { id?: unknown; ok?: unknown }[] }>(await askJson(prompt, apiKey, 4000, 'openai/gpt-4.1').catch(() => ''));
+      for (const r of Array.isArray(p?.rows) ? p!.rows! : []) {
+        const x = part[Number(r.id)];
+        if (!x || typeof r.ok !== 'boolean') continue;
+        checked.add(start + Number(r.id));
+        if (!r.ok) bad.add(`${x.brand}\n${x.form}`);
+      }
+    }),
+  );
+  // 沒回到的那幾條當作沒確認過，也不用
+  items.forEach((x, i) => {
+    if (!checked.has(i)) bad.add(`${x.brand}\n${x.form}`);
+  });
+  return new Map([...forms].map(([brand, list]) => [brand, list.filter((f) => !bad.has(`${brand}\n${f}`))]));
+}
+
 export async function extractRecommendedNames(
   answers: { engine: string; question: string; answer: string; citations: { url: string; isSelf: boolean }[] }[],
   brandName: string,
@@ -521,7 +623,7 @@ export async function extractRecommendedNames(
 
   // 先逐筆收集，count 用「出現在哪幾個回答」的集合大小算，不是出現次數累加——
   // 合併同義名稱時才不會把同一個回答裡的兩種寫法算成兩次。
-  type Entry = { name: string; norm: string; answers: Set<number>; engines: Set<string>; isSelf: boolean; kind: 'brand' | 'channel' };
+  type Entry = { name: string; norm: string; answers: Set<number>; engines: Set<string>; isSelf: boolean; kind: 'brand' | 'channel'; seen: Set<string> };
   const entries: Entry[] = [];
   const byNorm = new Map<string, Entry>();
   // 題目裡本來就在問的東西（n8n、Pinecone…）不是「被推薦的人」，模型再怎麼交代
@@ -561,11 +663,12 @@ export async function extractRecommendedNames(
       if (isSelf && !compact(answers[idx].answer).includes(compact(name))) continue;
       let entry = byNorm.get(norm);
       if (!entry) {
-        entry = { name, norm, answers: new Set(), engines: new Set(), isSelf, kind };
+        entry = { name, norm, answers: new Set(), engines: new Set(), isSelf, kind, seen: new Set() };
         byNorm.set(norm, entry);
         entries.push(entry);
       }
       entry.answers.add(idx);
+      entry.seen.add(name);
       entry.engines.add(engine);
       if (isSelf) entry.isSelf = true;
     }
@@ -583,6 +686,7 @@ export async function extractRecommendedNames(
     }
     for (const i of e.answers) host.answers.add(i);
     for (const g of e.engines) host.engines.add(g);
+    for (const s of e.seen) host.seen.add(s);
   }
 
   // 再照字面合併：短名優先當代表，長名的回答／引擎併進去
@@ -593,14 +697,17 @@ export async function extractRecommendedNames(
     if (host) {
       for (const i of e.answers) host.answers.add(i);
       for (const g of e.engines) host.engines.add(g);
+      for (const s of e.seen) host.seen.add(s);
       if (e.isSelf) host.isSelf = true;
     } else {
       merged.push(e);
     }
   }
 
+  const forms = await brandForms(merged.filter((e) => !e.isSelf).map((e) => ({ name: e.name, seen: [...e.seen] })), answers.map((a) => a.answer), apiKey);
   return merged
     .map((e) => ({
+      ...(forms.has(e.name) ? { forms: forms.get(e.name) } : {}),
       name: e.name,
       count: e.answers.size,
       engines: [...e.engines],
@@ -669,8 +776,6 @@ export function hasDomainKey(text: string, key: string | null): boolean {
   const body = key.length >= 4 ? [...key.replace(/-/g, '')].join(SEP) : key.replace(/[-]/g, '\\-');
   return new RegExp(`(^|[^a-z0-9])${body}($|[^a-z0-9])`).test(text.toLowerCase());
 }
-// 名字去掉空白和符號再比品牌字（「EAT BLISS」↔ EatBLISS）
-const compact = (s: string) => s.toLowerCase().replace(/[\s\-_.·・]/g, '');
 // 這個名字是不是你：只拿「整個品牌名」和「網址名」比，不把品牌名拆成單字
 // （12-08 Round2 Hair Salon 被拆出 hair、salon，Oppa Korea Hair Salon 就被當成你）。
 // - 名字裡有完整品牌名或網址名：「朗貳 Round2 Hair Salon」、「EAT BLISS 益生菌」
@@ -792,14 +897,8 @@ export function mentionsSelf(
 const URL_IN_TEXT = /https?:\/\/[^\s)\]）」]+|[\w-]+(?:\.[\w-]+)*\.(?:com|net|org|tw|jp|cn|hk|io|co|shop|store)(?:\/[^\s)\]）」]*)?/gi;
 export function namesSelfInText(answer: string, brandName: string, domain: string, aliases: string[] = []): boolean {
   const text = compact(answer.replace(URL_IN_TEXT, ' '));
-  if (aliases.some((a) => text.includes(compact(a)))) return true;
-  const b = compact(cleanBrandName(brandName));
-  const stem = siteStem(domain);
   const root = domain.toLowerCase().replace(/^www\./, '');
-  // 品牌短名也算（12-09 Relove：站名是「Relove私密及全身保養 官方網站」，Google 寫「根據 Relove 2026 年私密處清潔整理」沒算到）
-  const short = compact(selfShortName(cleanBrandName(brandName)));
-  const shortOk = short !== b && ([...short].length >= 3 || /[^\x00-\x7f]{2,}/.test(short));
-  return (b.length >= 2 && text.includes(b)) || (shortOk && text.includes(short)) || (stem.length >= 4 && text.includes(stem)) || (root.length >= 4 && answer.toLowerCase().includes(root));
+  return selfForms(brandName, domain, aliases).some((f) => text.includes(f)) || (root.length >= 4 && answer.toLowerCase().includes(root));
 }
 
 // 使用者自己改的題目：長度跟品牌名的規則跟 AI 生的題目一樣。含品牌名就變成「AI 認不認得你」，不是「推不推你」。

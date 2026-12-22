@@ -35,8 +35,9 @@ const ADVICE = /諮詢|就醫|不要|避免|應該先/;
 // 「知名品牌通常設有護理指南，例如賽吉兒官網，可從中了解…」被當成 AI 推賽吉兒的理由）
 const HEDGE = /不是.{0,8}品牌|如果你|如果您|不限定|也可以列入|可從中|通常設有|可參考|可以參考/;
 
-export function rivalQuote(answers: Answer[], rival: string): { text: string; engine: string } | null {
-  const keys = [...(rival.match(/[\u4e00-\u9fff]{2,}/g) ?? []), ...(rival.match(/[A-Za-z][A-Za-z0-9.&'-]{2,}/g) ?? [])].map((k) => k.toLowerCase());
+// forms：這家的叫法（AI 判定）。舊報告還沒補到時才退回拆字
+export function rivalQuote(answers: Answer[], rival: string, forms?: string[]): { text: string; engine: string } | null {
+  const keys = (forms ? forms : [...(rival.match(/[\u4e00-\u9fff]{2,}/g) ?? []), ...(rival.match(/[A-Za-z][A-Za-z0-9.&'-]{2,}/g) ?? [])]).map((k) => k.toLowerCase());
   if (keys.length === 0) return null;
   let fallback: { text: string; engine: string } | null = null;
   let best: { text: string; engine: string; score: number } | null = null;
@@ -131,14 +132,14 @@ function EngineChip({ name, state }: { name: string; state: "yes" | "no" | "none
 }
 
 // locked：私人帳號只看一句原因和 AI 推了誰，細節和建議換成聯絡我們（12-16）
-export function DiagnosisCards({ d, rec, locked }: { d: Diagnosis; rec: RecommendLike; table: BrandTable; locked?: boolean }) {
+export function DiagnosisCards({ d, rec, table, locked }: { d: Diagnosis; rec: RecommendLike; table: BrandTable; locked?: boolean }) {
   const items = d.rows
     .map((r, qi) => ({ r, qi }))
     .filter(({ r }) => r.reason.kind !== "recommended")
     .map(({ r, qi }) => {
       const rival = r.rivals[0];
       const results = rec.questions[qi].results;
-      const quote = rival ? rivalQuote(results as Answer[], rival) : null;
+      const quote = rival ? rivalQuote(results as Answer[], rival, table.rows.find((b) => b.name === rival)?.forms) : null;
       // AI 這題有沒有讀到你：讀到那一頁／讀了網站別頁／完全沒讀——這是看得到的事實，比「有頁但 AI 推了別人」有用
       const norm = (u: string) => u.replace(/^https?:\/\/(www\.)?/, "").replace(/[?#].*$/, "").replace(/\/$/, "").toLowerCase();
       const pageSeen = !!r.match?.pageUrl && results.some((x) => x.citations?.some((c) => norm(c.url) === norm(r.match!.pageUrl)));

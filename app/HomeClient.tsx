@@ -38,6 +38,7 @@ interface MeResponse {
 }
 
 import { selfDisplayName } from "@/lib/geo-self-name";
+import { type BrandMatcher, brandMatcher, selfForms, splitByBrand } from "@/lib/brand-forms";
 import { LockedRivals } from "@/components/report/LockedRivals";
 import { CompetitorCompare } from "@/components/report/CompetitorCompare";
 import { LinePlan } from "@/components/report/LinePlan";
@@ -180,9 +181,11 @@ interface RecommendedName {
   isSelf: boolean;
   kind?: "brand" | "channel";
   answers?: number[];
+  forms?: string[]; // 這家的叫法（AI 判定），舊報告沒有
 }
 interface RecommendVisibility {
   brandName: string;
+  aliases?: string[]; // 品牌的其他叫法（健檢時 AI 判定）
   questions: { question: string; altQuestion?: string; source?: { site: string; title: string; link: string }; origin?: "forum" | "ai" | "keyword" | "custom"; google?: "present" | "absent" | "failed"; results: VisibilityCardData[] }[];
   names: RecommendedName[];
   askedAt: string;
@@ -1110,7 +1113,7 @@ function AuditTable({ checks, origin, defaultOpen = false }: { checks: CheckItem
 }
 
 // hl：要標示的品牌（原始回答頁用：你＝黃底、對手＝灰底）
-type Highlight = { self: RegExp | null; rivals: RegExp | null };
+type Highlight = BrandMatcher;
 
 function renderAnswerMarkdown(text: string, citations: { url: string }[], hl?: Highlight): React.ReactNode {
   const lines = text.split(/\r?\n/);
@@ -1189,32 +1192,16 @@ function renderAnswerMarkdown(text: string, citations: { url: string }[], hl?: H
 
 // 把一段純文字裡的品牌名包成 <mark>
 function highlightText(text: string, hl: Highlight | undefined, keyBase: string): React.ReactNode[] {
-  if (!hl || (!hl.self && !hl.rivals)) return [text];
-  const parts: { re: RegExp; cls: string }[] = [];
-  if (hl.self) parts.push({ re: hl.self, cls: "rounded bg-lime/60 px-0.5 font-semibold text-ink" });
-  if (hl.rivals) parts.push({ re: hl.rivals, cls: "rounded bg-ink/10 px-0.5 text-ink" });
-  const src = parts.map((p) => `(${p.re.source})`).join("|");
-  const re = new RegExp(src, "gi");
-  const out: React.ReactNode[] = [];
-  let last = 0;
-  let k = 0;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(text))) {
-    if (m[0].length === 0) {
-      re.lastIndex++;
-      continue;
-    }
-    if (m.index > last) out.push(text.slice(last, m.index));
-    const isSelf = hl.self && m[1] !== undefined;
-    out.push(
-      <mark key={`${keyBase}-${k++}`} className={isSelf ? parts[0].cls : parts[parts.length - 1].cls}>
-        {m[0]}
-      </mark>,
-    );
-    last = m.index + m[0].length;
-  }
-  if (last < text.length) out.push(text.slice(last));
-  return out;
+  if (!hl) return [text];
+  return splitByBrand(text, hl).map((p, i) =>
+    p.who ? (
+      <mark key={`${keyBase}-${i}`} className={p.who === "self" ? "rounded bg-lime/60 px-0.5 font-semibold text-ink" : "rounded bg-ink/10 px-0.5 text-ink"}>
+        {p.text}
+      </mark>
+    ) : (
+      p.text
+    ),
+  );
 }
 
 function renderInlineMarkdown(text: string, citations: { url: string }[], hl?: Highlight): React.ReactNode[] {
@@ -1290,21 +1277,19 @@ type ExplorerRow = {
   brands: string[];
 };
 
-function escapeRe(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
 function ResponsesExplorer({
   rec,
   table,
   brandChecks,
   selfName,
+  siteUrl,
   onlyQi,
 }: {
   rec: RecommendVisibility;
   table: BrandTable;
   brandChecks: VisibilityCardData[];
   selfName: string;
+  siteUrl: string;
   // 「推薦題表現」展開某一題時用：只列這題的回答，不顯示篩選列、類型欄、引用欄
   // （那一頁只講「有沒有提到你」，引用另外在「引用來源」頁）
   onlyQi?: number;
@@ -1333,10 +1318,11 @@ function ResponsesExplorer({
   const engines = ["全部", ...Array.from(new Set(rows.map((r) => r.engine)))];
   const shown = rows.filter((r) => (!compact || (r.kind === "推薦題" && r.qi === onlyQi)) && (engineFilter === "全部" || r.engine === engineFilter) && (namedFilter === "all" || (namedFilter === "yes" ? r.named : !r.named)));
 
-  const selfRe = new RegExp([selfName, ...(selfName.match(/[A-Za-z]{3,}/g) ?? [])].filter(Boolean).map(escapeRe).join("|"), "i");
-  const rivalNames = table.rows.filter((b) => !b.isSelf && b.count > 0).map((b) => b.name);
-  const rivalTokens = Array.from(new Set(rivalNames.flatMap((n) => [n, ...(n.match(/[\u4e00-\u9fff]{2,}|[A-Za-z0-9]{3,}/g) ?? [])]))).filter((t) => t.length >= 2 && !selfRe.test(t));
-  const hl: Highlight = { self: selfRe, rivals: rivalTokens.length ? new RegExp(rivalTokens.sort((a, b) => b.length - a.length).map(escapeRe).join("|"), "i") : null };
+  // 黃底：跟「已提及」同一套叫法（selfForms），再加上名單裡判定是你的名字（點名它的回答都算「已提及」才採用，舊報告有把別人存成你的）；灰底：對手的叫法由 AI 判定，舊報告還沒補到時只認全名
+  const hl = brandMatcher(
+    [selfName, ...selfForms(rec.brandName, siteUrl, rec.aliases), ...rec.names.filter((n) => n.isSelf && n.kind !== "channel" && (n.answers ?? []).every((i) => table.flat[i]?.namedSelf)).map((n) => n.name)],
+    table.rows.filter((b) => !b.isSelf && b.count > 0).flatMap((b) => b.forms ?? [b.name]),
+  );
 
   const chip = (active: boolean) => `rounded-full border px-3 py-1 text-[14px] ${active ? "border-ink bg-ink text-paper" : "border-line bg-card text-ink2 hover:border-ink3"}`;
 
@@ -2293,7 +2279,7 @@ export default function HomeClient({
                   <QuestionTable
                     table={brandTable}
                     questions={recommend.questions}
-                    renderDetail={(qi) => <ResponsesExplorer rec={recommend} table={brandTable} brandChecks={[]} selfName={reportBrand} onlyQi={qi} />}
+                    renderDetail={(qi) => <ResponsesExplorer rec={recommend} table={brandTable} brandChecks={[]} selfName={reportBrand} siteUrl={reportHost} onlyQi={qi} />}
                   />
                   <p className="mt-2 text-[14px] text-ink3">AI 每次回答都不太一樣，隔幾天再問，結果可能會變。</p>
                 </DashSection>
@@ -2315,7 +2301,7 @@ export default function HomeClient({
             {recommend && brandTable && (
               <div className="mt-12">
                 <DashSection id="responses" title="AI 回答紀錄" desc="所有 AI 回答的全文、提及品牌與引用來源">
-                  <ResponsesExplorer rec={recommend} table={brandTable} brandChecks={engine.brandVisibility} selfName={reportBrand} />
+                  <ResponsesExplorer rec={recommend} table={brandTable} brandChecks={engine.brandVisibility} selfName={reportBrand} siteUrl={reportHost} />
                 </DashSection>
               </div>
             )}

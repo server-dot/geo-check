@@ -322,16 +322,6 @@ export function hostnameOf(url: string): string {
   }
 }
 
-// 網址的主名稱：shop.conas.com.tw → conas、m2.com.tw → m2、foreverrelove.com.tw → foreverrelove（12-04）
-// 不抓第一段，免得 shop／tw／m 這種子網域被當成品牌名
-export function siteStem(url: string): string {
-  const labels = hostnameOf(url.startsWith('http') ? url : `https://${url}`).toLowerCase().split('.').filter(Boolean);
-  if (labels.length < 2) return labels[0] ?? '';
-  labels.pop();
-  if (labels.length >= 2 && /^(com|org|net|edu|gov|co|idv|ac|or|ne|go)$/.test(labels[labels.length - 1])) labels.pop();
-  return labels[labels.length - 1] ?? '';
-}
-
 // 引用的網址算不算「自己的」：同一個主機名，或者其中一邊是另一邊的子網域。
 // 受檢的是 geo.stack.com.tw、AI 引用 stack.com.tw/關於我們，那明明就是同一家——
 // 2026-09-11 拿範例站自測時兩家引擎都被判成「沒有引用你」，就是只比對完整主機名害的。
@@ -397,6 +387,7 @@ export async function runVisibilityQueries(
   return results.filter((r): r is VisibilityAnswer => r !== null);
 }
 
+export { siteStem } from './brand-forms';
 export { cleanBrandName, selfShortName }; // 搬到 geo-self-name（前端也要用，那支不能碰到 node:fs）
 
 export async function checkBrandVisibility(brandName: string, origin: string, askName?: string): Promise<BrandVisibilityResult[]> {

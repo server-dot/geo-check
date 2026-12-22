@@ -1,6 +1,6 @@
 import { getAuditHistory, saveAuditHistory } from './audit-history';
 import type { AuditJob } from './geo-audit-jobs';
-import { extractRecommendedNames, identifyBrand, type RecommendVisibility } from './geo-recommend-visibility';
+import { brandForms, extractRecommendedNames, identifyBrand, type RecommendVisibility } from './geo-recommend-visibility';
 
 // 12-11 以前的報告沒有 AI 判斷的品牌名，標題會是商品名或黏著品類詞。第一次打開時用存檔裡的官網文字補判一次並存回去，
 // 之後打開不再問（一份約 US$0.002）。失敗就照原樣給，不擋報告。
@@ -39,4 +39,23 @@ export async function backfillRivalNames(id: string, email: string, data: Partia
     await saveAuditHistory({ id, email, kind: cur.item.kind, url: cur.item.url, createdAt: Date.parse(cur.item.createdAt), data: { ...now, recommendVisibility: { ...now.recommendVisibility, names, namesV: 2 } } }).catch(() => {});
   }
   return { ...data, recommendVisibility: { ...rv, names, namesV: 2 } };
+}
+
+// 每家的叫法（forms，12-22）：以前的報告沒有，畫面只認得全名。第一次打開時把名單交給 AI 判一次並存回去，
+// 只送名字、不送回答（實測見 brandForms），失敗就照原樣給，下次打開再補。
+export async function backfillBrandForms(id: string, email: string, data: Partial<AuditJob>): Promise<Partial<AuditJob>> {
+  const rv = data.recommendVisibility;
+  const apiKey = process.env.OPENROUTER_API_KEY;
+  const rivals = (rv?.names ?? []).filter((n) => !n.isSelf);
+  if (!rv?.questions?.length || !rivals.length || rv.names.some((n) => n.forms) || !apiKey) return data;
+  const forms = await brandForms(rivals, rv.questions.flatMap((q) => q.results.map((r) => r.answer ?? '')), apiKey).catch(() => new Map<string, string[]>());
+  if (!forms.size) return data;
+  const withForms = (names: RecommendVisibility['names']) => names.map((n) => (!n.isSelf && forms.has(n.name) ? { ...n, forms: forms.get(n.name) } : n));
+  const cur = await getAuditHistory(id, email).catch(() => null);
+  const now = cur?.data as Partial<AuditJob> | undefined;
+  // 補的期間使用者換題重問過，就不要動新的那份
+  if (cur && now?.recommendVisibility?.askedAt === rv.askedAt) {
+    await saveAuditHistory({ id, email, kind: cur.item.kind, url: cur.item.url, createdAt: Date.parse(cur.item.createdAt), data: { ...now, recommendVisibility: { ...now.recommendVisibility, names: withForms(now.recommendVisibility.names) } } }).catch(() => {});
+  }
+  return { ...data, recommendVisibility: { ...rv, names: withForms(rv.names) } };
 }

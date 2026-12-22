@@ -8,6 +8,7 @@
 import { knowsBrand, type BrandCheckLike, type ProfileLike } from "@/lib/geo-known-brand";
 import type { ReactNode } from "react";
 import { Icon, StatTile } from "./StatTile";
+import { formSlugs, siteStem } from "@/lib/brand-forms";
 import { brandSlugs, classifySource, SOURCE_LABEL, type SourceType } from "@/lib/geo-source-type";
 
 interface AnswerLike {
@@ -23,6 +24,7 @@ interface NameLike {
   isSelf: boolean;
   kind?: "brand" | "channel";
   answers?: number[];
+  forms?: string[]; // 這家的叫法（AI 判定），舊報告沒有
 }
 
 export interface RecommendLike {
@@ -69,6 +71,7 @@ function mergeSpellings(names: NameLike[]): NameLike[] {
     host.count = host.answers ? host.answers.length : Math.max(host.count, n.count);
     host.engines = [...new Set([...host.engines, ...n.engines])];
     host.isSelf = host.isSelf || n.isSelf;
+    if (host.forms || n.forms) host.forms = [...new Set([...(host.forms ?? [host.name]), ...(n.forms ?? [n.name])])];
     host.toks = [...new Set([...host.toks, ...toks])];
     if (n.name.length < host.name.length) host.name = n.name;
   }
@@ -83,6 +86,7 @@ export interface BrandRow {
   byEngine: Record<string, number> | null;
   // 點名它的回答位置（題目依序攤平），舊資料是 null
   hits: number[] | null;
+  forms?: string[]; // 這家的叫法（AI 判定），舊報告沒有
 }
 
 export interface BrandTable {
@@ -131,6 +135,7 @@ export function buildBrandTable(rec: RecommendLike, selfName: string): BrandTabl
       count: n.answers ? n.answers.length : n.count,
       byEngine: n.answers ? perEngine(n.answers) : null,
       hits: n.answers ?? null,
+      forms: n.forms,
     }))
     .sort((a, b) => b.count - a.count);
 
@@ -749,13 +754,22 @@ export function buildCitedPages(rec: RecommendLike, table: BrandTable): CitedPag
   // 平台／通路（出任務、蝦皮…）的網站不是對手官網：網域對到通路名就歸「電商／平台」，品牌記成通路名
   const channelSlugs = brandSlugs(table.channels.map((c) => c.name)).filter((s) => !selfSlugs.includes(s));
   const channelOf = (host: string) => table.channels.find((c) => brandSlugs([c.name]).some((x) => host.split(".")[0].includes(x)))?.name ?? "";
-  const rivals = brandSlugs(rivalRows.map((r) => r.name)).filter((s) => !selfSlugs.includes(s) && !channelSlugs.includes(s));
+  const rivals = [...new Set([...brandSlugs(rivalRows.map((r) => r.name)), ...rivalRows.flatMap((r) => formSlugs(r.forms ?? []))])].filter((s) => !selfSlugs.includes(s) && !channelSlugs.includes(s));
   const selfName = table.rows.find((r) => r.isSelf)?.name ?? rec.brandName;
   // 這個網站是哪個對手的：網域裡有對手英文名，或標題裡有對手的中文名（「賽吉兒」「婦潔」）
   const rivalOf = (host: string, title: string): string => {
     const label = host.split(".")[0];
     const t = title.toLowerCase();
+    // 有 AI 判定的叫法：網域有整段英文名、網域就是名字裡的那個英文字（ajinomoto），或標題寫了它的叫法，才算這家；
+    // 只碰到一個拆出來的通用字（wood、digital）不算，三個字母的要網域一模一樣（umu 會撞到 xiemumu）——12-22 三十一號木工廠因此被當成 ONE1.WOOD 的官網
+    // shop.muji.tw 要看 muji，不是 shop
+    const labels = [...new Set([label, siteStem(host)])].map((x) => x.replace(/-/g, ""));
+    const known = rivalRows.filter((r) => r.forms);
+    const byHost = known.find((r) => formSlugs(r.forms!).some((x) => !selfSlugs.includes(x) && labels.some((l) => (x.length >= 4 ? l.includes(x) : l === x))) || brandSlugs([r.name]).some((x) => !selfSlugs.includes(x) && labels.includes(x)));
+    const byTitle = byHost ?? known.find((r) => r.forms!.some((f) => t.includes(f.toLowerCase())));
+    if (byTitle) return byTitle.name;
     for (const r of rivalRows) {
+      if (r.forms) continue;
       const latin = brandSlugs([r.name]).filter((x) => !selfSlugs.includes(x));
       if (latin.some((x) => label.includes(x))) return r.name;
       const cjk = (r.name.match(/[\u4e00-\u9fff]{2,}/g) ?? []).filter((w) => !GENERIC_CJK.has(w));
@@ -792,6 +806,9 @@ export function buildCitedPages(rec: RecommendLike, table: BrandTable): CitedPag
             if (who && (type === "competitor" || /官網|官方/.test(title))) {
               type = "competitor";
               brand = who;
+            } else if (type === "competitor" && rivalRows.some((r) => r.forms)) {
+              // 認不出是哪一家，就是只碰到拆出來的字（國中官網 chc.edu.tw 碰到「edu磨課師」），不算同業
+              type = "other";
             }
           }
           p = {
