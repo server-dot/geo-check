@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { withAiCost } from '@/lib/ai-cost';
 import { ACCESS_ERROR, loadAdminReport } from '@/lib/report-access';
 import { getQaRun, isQaRunning, startQaFind, startQaSheet } from '@/lib/qa-sheet-runner';
 import { MAX_QA, SELF_TOPIC, cleanQaOptions, parseQaInput, type QaInput, type QaTopic } from '@/lib/qa-sheet-types';
@@ -28,7 +29,8 @@ export async function GET(req: NextRequest) {
 
 const str = (v: unknown, n: number) => (typeof v === 'string' ? v.trim().slice(0, n) : '');
 
-export async function POST(req: NextRequest) {
+export const POST = withAiCost('GEO QA 清單', post);
+async function post(req: NextRequest) {
   let body: { jobId?: unknown; mode?: unknown; questions?: unknown; topics?: unknown; picked?: unknown; options?: unknown };
   try {
     body = await req.json();

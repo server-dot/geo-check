@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { withAiCost } from '@/lib/ai-cost';
 import { ACCESS_ERROR, loadOwnReport } from '@/lib/report-access';
 import { isAdmin } from '@/lib/auth';
 import { lockSeoReport } from '@/lib/report-lock';
@@ -27,7 +28,8 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({ running: seoRunning(run), step: run?.step ?? '', error: run?.error ?? '', report: report && { ...report, overall: overallScore(report) } });
 }
 
-export async function POST(req: NextRequest) {
+export const POST = withAiCost('SEO 報告', post);
+async function post(req: NextRequest) {
   let body: { jobId?: unknown };
   try {
     body = await req.json();

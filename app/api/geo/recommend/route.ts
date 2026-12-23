@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { setAiFeature, withAiCost } from '@/lib/ai-cost';
 import { getAuditHistory, saveAuditHistory } from '@/lib/audit-history';
 import { getAuditJob, getAuditJobContext, updateAuditJob, type AuditJob } from '@/lib/geo-audit-jobs';
 import { MAX_PICKED_QUESTIONS, sanitizeCustomQuestions, type PickedQuestion, type RecommendCandidates } from '@/lib/geo-recommend-visibility';
@@ -38,7 +39,8 @@ type Payload = {
   brandInsights?: AuditJob['brandInsights'];
 };
 
-export async function POST(req: NextRequest) {
+export const POST = withAiCost('GEO 問 AI 推薦題', post);
+async function post(req: NextRequest) {
   const user = getSessionUser(req);
   if (!user) return NextResponse.json({ error: '請先用 Google 帳號登入', needLogin: true }, { status: 401 });
   let body: { jobId?: unknown; questions?: unknown; replace?: unknown }; // replace＝只換這一題，questions 放新題（一題），其他題沿用
@@ -79,6 +81,7 @@ export async function POST(req: NextRequest) {
   }
   if (picked.length === 0) return NextResponse.json({ error: '至少勾一題' }, { status: 400 });
   const from = typeof body.replace === 'string' ? body.replace : '';
+  if (from) setAiFeature('GEO 換題目');
   if (from) {
     const asked = data.recommendVisibility?.questions ?? [];
     if (!asked.some((q) => q.question === from)) return NextResponse.json({ error: '找不到要換掉的那題，請重新整理再試。' }, { status: 400 });

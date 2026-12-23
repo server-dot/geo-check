@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { withAiCost } from '@/lib/ai-cost';
 import { getAuditHistory, saveAuditHistory } from '@/lib/audit-history';
 import { getAuditJob, updateAuditJob, type AuditJob } from '@/lib/geo-audit-jobs';
 import { checkKeyword, guessBrand, MAX_KEYWORDS, suggestKeywords } from '@/lib/seo-keyword-rank';
@@ -34,7 +35,8 @@ async function saveBack(r: NonNullable<Awaited<ReturnType<typeof loadReport>>>, 
 }
 
 // 候選關鍵字：第一次打開關鍵字排名頁時產生（gpt-4.1-mini 一次，約 US$0.001），存回報告
-export async function GET(req: NextRequest) {
+export const GET = withAiCost('SEO 關鍵字排名', get);
+async function get(req: NextRequest) {
   const jobId = req.nextUrl.searchParams.get('jobId') ?? '';
   const r = jobId ? await loadReport(req, jobId) : null;
   if (!r) return NextResponse.json({ error: '請先用 Google 帳號登入', needLogin: true }, { status: 401 });
@@ -47,7 +49,8 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({ candidates });
 }
 
-export async function POST(req: NextRequest) {
+export const POST = withAiCost('SEO 關鍵字排名', post);
+async function post(req: NextRequest) {
   const user = getSessionUser(req);
   if (!user) return NextResponse.json({ error: '請先用 Google 帳號登入', needLogin: true }, { status: 401 });
   let body: { jobId?: unknown; keywords?: unknown };

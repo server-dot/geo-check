@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { withAiCost } from '@/lib/ai-cost';
 import { ACCESS_ERROR, loadAdminReport } from '@/lib/report-access';
 import { assertPublicUrl } from '@/lib/geo-url-guard';
 import { cleanPlan, suggestLines, cleanWords } from '@/lib/line-plan';
@@ -33,7 +34,8 @@ function recheck(p: LinePlan, url?: string): LinePlan {
 }
 const deny = (k: keyof typeof ACCESS_ERROR) => NextResponse.json({ error: ACCESS_ERROR[k][1] }, { status: ACCESS_ERROR[k][0] });
 
-export async function GET(req: NextRequest) {
+export const GET = withAiCost('GEO 作戰清單', get);
+async function get(req: NextRequest) {
   const jobId = req.nextUrl.searchParams.get('jobId') ?? '';
   const r = await loadAdminReport(req, jobId);
   if (typeof r === 'string') return deny(r);
@@ -48,7 +50,8 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({ running: isRunning(run), step: run?.step ?? '', error: run?.error ?? '', plan: lite(run?.plan ?? r.data.linePlan, r.data) });
 }
 
-export async function POST(req: NextRequest) {
+export const POST = withAiCost('GEO 作戰清單', post);
+async function post(req: NextRequest) {
   let body: { jobId?: unknown; picks?: unknown; rivals?: unknown; auto?: unknown };
   try {
     body = await req.json();

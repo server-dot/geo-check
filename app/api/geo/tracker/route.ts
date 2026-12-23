@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { withAiCost } from '@/lib/ai-cost';
 import { ACCESS_ERROR, loadAdminReport } from '@/lib/report-access';
 import { getAuditJobContext } from '@/lib/geo-audit-jobs';
 import { askJson, parseJson, MAX_PICKED_QUESTIONS_ADMIN, type PickedQuestion } from '@/lib/geo-recommend-visibility';
@@ -50,7 +51,8 @@ ${questions.map((q, i) => `(${i}) ${q}`).join('\n')}
   return questions.map((_, i) => ids.has(i));
 }
 
-export async function POST(req: NextRequest) {
+export const POST = withAiCost('GEO 進度表', post);
+async function post(req: NextRequest) {
   let body: { jobId?: unknown; questions?: unknown };
   try {
     body = await req.json();

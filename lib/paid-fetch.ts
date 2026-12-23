@@ -13,6 +13,7 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { trackedFetch } from './ai-cost';
 
 export const REPLAY_DIR = path.join(process.cwd(), '.data', 'replay');
 const DIR = REPLAY_DIR;
@@ -93,7 +94,7 @@ function reuseConfig(): { since: string; capUsd: number } | null {
 }
 
 export async function paidFetch(url: string, init: RequestInit = {}): Promise<Response> {
-  if (!isDev) return fetch(url, init);
+  if (!isDev) return trackedFetch(url, init);
   const body = typeof init.body === 'string' ? init.body : undefined;
   const key = keyOf(url, body);
   const file = path.join(DIR, `${key}.json`);
@@ -125,7 +126,7 @@ export async function paidFetch(url: string, init: RequestInit = {}): Promise<Re
     console.log(`[reuse] $ ${family}`);
   }
 
-  const res = await fetch(url, init);
+  const res = await trackedFetch(url, init);
   const text = await res.text();
   if (reuse && family.startsWith('openrouter.ai')) {
     try {

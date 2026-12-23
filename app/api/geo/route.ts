@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { setAiFeature, withAiCost } from '@/lib/ai-cost';
 import { assertPublicUrl, guardedFetch, UnsafeUrlError } from '@/lib/geo-url-guard';
 import { LIMITS, clientIp, hoursLeft, releaseAuditSlot, takeDaily, tryAcquireAuditSlot } from '@/lib/rate-limit';
 import { getSessionUser, isAdmin } from '@/lib/auth';
@@ -202,7 +203,8 @@ async function runEngineChecks(origin: string): Promise<EngineResult> {
   };
 }
 
-export async function POST(req: NextRequest) {
+export const POST = withAiCost('GEO 健檢', post);
+async function post(req: NextRequest) {
   // 先登入才能跑：每個 Google 帳號 GEO、SEO 每天各免費一次（見 lib/quota.ts）
   const user = getSessionUser(req);
   if (!user) return NextResponse.json({ error: '請先用 Google 帳號登入', needLogin: true }, { status: 401 });
@@ -213,6 +215,7 @@ export async function POST(req: NextRequest) {
     const body = (await req.json()) as { url?: string; kind?: string };
     input = body.url?.trim();
     kind = body.kind === 'seo' ? 'seo' : 'geo';
+    setAiFeature(KIND_LABEL[kind]);
   } catch {
     // body 不是合法 JSON。不接住的話 req.json() 會往外拋成 500
     return NextResponse.json({ error: '請求格式不正確' }, { status: 400 });

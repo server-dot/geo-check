@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { withAiCost } from '@/lib/ai-cost';
 import { getAuditHistory, saveAuditHistory } from '@/lib/audit-history';
 import { getAuditJob, updateAuditJob, type AuditJob } from '@/lib/geo-audit-jobs';
 import { getSessionUser, isAdmin } from '@/lib/auth';
@@ -17,7 +18,8 @@ async function load(jobId: string, email: string) {
   return { live, history, data: (live ?? history?.data ?? null) as Partial<AuditJob> | null };
 }
 
-export async function POST(req: NextRequest) {
+export const POST = withAiCost('GEO 競爭對手分析', post);
+async function post(req: NextRequest) {
   const user = getSessionUser(req);
   if (!user) return NextResponse.json({ error: '請先用 Google 帳號登入' }, { status: 401 });
   if (!isAdmin(user.email)) return NextResponse.json({ error: '競爭對手分析請聯絡積木行銷' }, { status: 403 });
