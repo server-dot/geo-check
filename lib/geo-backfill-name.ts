@@ -1,5 +1,7 @@
 import { getAuditHistory, saveAuditHistory } from './audit-history';
 import type { AuditJob } from './geo-audit-jobs';
+import { hostnameOf, isSameSite, type VisibilityAnswer } from './geo-brand-visibility';
+import { findGotos, replaceGotos, resolveGotos } from './google-goto';
 import { brandForms, extractRecommendedNames, identifyBrand, type RecommendVisibility } from './geo-recommend-visibility';
 
 // 12-11 以前的報告沒有 AI 判斷的品牌名，標題會是商品名或黏著品類詞。第一次打開時用存檔裡的官網文字補判一次並存回去，
@@ -58,4 +60,31 @@ export async function backfillBrandForms(id: string, email: string, data: Partia
     await saveAuditHistory({ id, email, kind: cur.item.kind, url: cur.item.url, createdAt: Date.parse(cur.item.createdAt), data: { ...now, recommendVisibility: { ...now.recommendVisibility, names: withForms(now.recommendVisibility.names) } } }).catch(() => {});
   }
   return { ...data, recommendVisibility: { ...rv, names: withForms(rv.names) } };
+}
+
+// Google 轉址還原（12-24）：以前的報告把 AI 摘要的來源記成 google.com.tw。第一次打開時還原並存回，免費；
+// 連的是官網就補標「你的網站」。解不開的留著，下次打開再試（畫面不會列出來）
+export async function backfillGotos(id: string, email: string, data: Partial<AuditJob>): Promise<Partial<AuditJob>> {
+  const map = await resolveGotos(findGotos(data));
+  if (!map.size || !data.url) return data;
+  const domain = hostnameOf(data.url);
+  const own = new Set([...map.values()].filter((u) => isSameSite(hostnameOf(u), domain)));
+  const fix = (o: unknown): unknown => {
+    if (Array.isArray(o)) return o.map(fix);
+    if (!o || typeof o !== 'object') return o;
+    const x = Object.fromEntries(Object.entries(o).map(([k, v]) => [k, fix(v)])) as Record<string, unknown>;
+    if (typeof x.url === 'string' && typeof x.isSelf === 'boolean' && own.has(x.url)) x.isSelf = true;
+    if (Array.isArray(x.citations) && typeof x.citedSelf === 'boolean') {
+      const seen = new Set<string>();
+      const cs = x.citations as VisibilityAnswer['citations'];
+      // 只有 Google 的來源會重複（轉址不同、其實同一頁）；別家的順序對應正文的 [n]，不能動
+      if (typeof x.engine === 'string' && x.engine.startsWith('Google')) x.citations = cs.filter((c) => (seen.has(c.url) ? false : (seen.add(c.url), true)));
+      x.citedSelf = x.citedSelf || cs.some((c) => c.isSelf);
+    }
+    return x;
+  };
+  const apply = (d: Partial<AuditJob>) => fix(replaceGotos(d, map)) as Partial<AuditJob>;
+  const cur = await getAuditHistory(id, email).catch(() => null);
+  if (cur) await saveAuditHistory({ id, email, kind: cur.item.kind, url: cur.item.url, createdAt: Date.parse(cur.item.createdAt), data: apply(cur.data as Partial<AuditJob>) }).catch(() => {});
+  return apply(data);
 }

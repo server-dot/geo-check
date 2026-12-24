@@ -7,6 +7,7 @@
 // 只知道「有人這樣問過」，不知道「多少人這樣問」，畫面上不能講成需求量。
 // 成本：需求詞 1 次 + Serper 約 30 次（每千次約 US$1）+ 整理 1 次。任何一步失敗或抓不到就回 []，畫面上只剩 AI 產生的題目。
 
+import { resolveGotos } from './google-goto';
 import { askJson, generateKeywordQuestions, generateRecommendQuestions, parseJson, PRODUCT_NOT_CONTENT, servicesBlock, SPREAD_SERVICES, type RecommendCandidates, type RecommendInput } from './geo-recommend-visibility';
 import { paidFetch } from './paid-fetch';
 
@@ -61,7 +62,10 @@ export async function serper(q: string, key: string, page = 1, tbs = '') {
     signal: AbortSignal.timeout(15000),
   });
   if (!res.ok) throw new Error(`Serper ${res.status}`);
-  return (await res.json()) as { organic?: { title: string; link: string; snippet?: string }[] };
+  const d = (await res.json()) as { organic?: { title: string; link: string; snippet?: string }[] };
+  // 有些結果的連結是 Google 轉址，不還原會看不出是哪個網站（「前 10 名有沒有你」會判錯，12-24）
+  const map = await resolveGotos((d.organic ?? []).map((o) => o.link));
+  return map.size ? { ...d, organic: d.organic!.map((o) => ({ ...o, link: map.get(o.link) ?? o.link })) } : d;
 }
 
 // 1. 潛在客戶帶著的需求詞（「私密處 清潔」「n8n 自動化」）

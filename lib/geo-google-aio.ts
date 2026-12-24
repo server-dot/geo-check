@@ -1,5 +1,6 @@
 import { hostnameOf, isSameSite, type VisibilityAnswer } from './geo-brand-visibility';
 import { parse, NodeType, type HTMLElement } from 'node-html-parser';
+import { resolveGotos } from './google-goto';
 import { paidFetch } from './paid-fetch';
 
 // ── Google AI 摘要（AI Overview）────────────────────────────
@@ -227,6 +228,17 @@ async function brightData(question: string, key: string, zone: string): Promise<
   }
 }
 
+// 來源網址還原成真正的網站，再重判是不是官網；還原後變成同一頁的只留一個
+export async function unwrapSources(a: VisibilityAnswer, origin: string): Promise<VisibilityAnswer> {
+  const map = await resolveGotos(a.citations.map((c) => c.url));
+  if (!map.size) return a;
+  const seen = new Set<string>();
+  const citations = a.citations
+    .map((c) => (map.has(c.url) ? { ...c, url: map.get(c.url)!, isSelf: isSameSite(hostnameOf(map.get(c.url)!), hostnameOf(origin)) } : c))
+    .filter((c) => (seen.has(c.url) ? false : (seen.add(c.url), true)));
+  return { ...a, citations, citedSelf: citations.some((c) => c.isSelf) };
+}
+
 export function bdToAnswer(aio: BdAio, question: string, origin: string): VisibilityAnswer | null {
   const answer = (aio.html && aioHtmlToText(aio.html)) || bdToText(aio.texts ?? []);
   if (!answer) return null;
@@ -260,10 +272,12 @@ export type GoogleAioResult = { status: 'present'; answer: VisibilityAnswer } | 
 // null＝查不了（沒 key、額度用完、逾時）；absent＝Google 這題真的沒給 AI 摘要
 // 12-09 ALL IN「乳清蛋白推薦」「植物蛋白粉」瀏覽器搜明明有 AI 摘要，兩條管道都沒拿到 → 拿不到就等一下整套再試一次
 export async function fetchGoogleAio(question: string, origin: string): Promise<GoogleAioResult> {
-  const first = await fetchGoogleAioOnce(question, origin);
-  if (first !== null) return first;
-  await new Promise((r) => setTimeout(r, 15_000));
-  return fetchGoogleAioOnce(question, origin);
+  let got = await fetchGoogleAioOnce(question, origin);
+  if (got === null) {
+    await new Promise((r) => setTimeout(r, 15_000));
+    got = await fetchGoogleAioOnce(question, origin);
+  }
+  return got?.status === 'present' ? { ...got, answer: await unwrapSources(got.answer, origin) } : got;
 }
 
 async function fetchGoogleAioOnce(question: string, origin: string): Promise<GoogleAioResult> {

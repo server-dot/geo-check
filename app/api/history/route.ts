@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSessionUser } from '@/lib/auth';
 import { getAuditHistory, listAuditHistory } from '@/lib/audit-history';
-import { backfillBrandForms, backfillDisplayName, backfillRivalNames } from '@/lib/geo-backfill-name';
+import { backfillBrandForms, backfillDisplayName, backfillGotos, backfillRivalNames } from '@/lib/geo-backfill-name';
 import { lockReport } from '@/lib/report-lock';
 import { recheckNamedSelf } from '@/lib/geo-recommend-visibility';
 
@@ -15,7 +15,8 @@ export async function GET(req: NextRequest) {
   if (id) {
     const rec = await getAuditHistory(id, user.email).catch(() => null);
     if (!rec) return NextResponse.json({ error: '找不到這份檢測紀錄' }, { status: 404 });
-    const named = await backfillDisplayName(id, user.email, rec.data as Parameters<typeof backfillDisplayName>[2]);
+    const linked = await backfillGotos(id, user.email, rec.data as Parameters<typeof backfillGotos>[2]);
+    const named = await backfillDisplayName(id, user.email, linked);
     const data = await backfillBrandForms(id, user.email, await backfillRivalNames(id, user.email, named));
     return NextResponse.json({ ...lockReport(recheckNamedSelf(data), user.email), finishedAt: rec.item.finishedAt }, { headers: { 'Cache-Control': 'no-store' } });
   }

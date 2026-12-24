@@ -1,3 +1,4 @@
+import { isGoto, resolveGoto } from './google-goto';
 import { parse } from 'node-html-parser';
 import { paidFetch } from './paid-fetch';
 import { hostnameOf, isSameSite } from './geo-brand-visibility';
@@ -57,18 +58,6 @@ const GAP_MODEL = 'openai/gpt-4.1';
 // Google 第 3 名之後的連結是 google.com.tw/goto?url=…（加密的轉址），網域要看 display_link（「https://ohya.co › Blog」），
 // 社群貼文的 display_link 不是網址（「6 則留言 · 1 年前」），就用 source（「Facebook · 外包網」）
 type Organic = { url: string; title: string; domain: string; resolved: boolean };
-const isGoto = (u: string) => /^https?:\/\/www\.google\.[a-z.]+\/goto\?/.test(u);
-
-// 轉址連結跟著 302 拿到真正的網址（不抓內容）
-async function resolveGoto(u: string): Promise<string> {
-  if (!isGoto(u)) return u;
-  try {
-    const res = await fetch(u, { redirect: 'manual', headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(8000) });
-    return res.headers.get('location') || u;
-  } catch {
-    return u;
-  }
-}
 
 async function googleOrganic(q: string, page = 1): Promise<Organic[] | null> {
   const key = process.env.BRIGHTDATA_API_KEY;

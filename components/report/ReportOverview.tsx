@@ -786,6 +786,7 @@ export function buildCitedPages(rec: RecommendLike, table: BrandTable): CitedPag
         } catch {
           continue;
         }
+        if (/^(maps\.)?google\.[a-z.]+$/.test(host)) continue; // Google 自己的頁（地圖、解不開的轉址）不是 AI 參考的網站
         // 自家的其他網域（foreverrelove.com.tw 跟 reloveshop.com.tw）也算你的網站
         const isSelf = c.isSelf || selfSlugs.some((s) => host.split(".")[0].includes(s));
         const key = normUrl(c.url);
