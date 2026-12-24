@@ -44,6 +44,9 @@ import { CompetitorCompare } from "@/components/report/CompetitorCompare";
 import { LinePlan } from "@/components/report/LinePlan";
 import { QaSheet } from "@/components/report/QaSheet";
 import { GeoTrackerView } from "@/components/report/GeoTrackerView";
+import { ClientReport } from "@/components/report/ClientReport";
+import type { SlideInput } from "@/components/report/ClientReportSlides";
+import { BackToTools, InternalTools, isInternalTool } from "@/components/report/InternalTools";
 import { SeoDetails, SeoOverview, useSeoReport } from "@/components/report/SeoReportPanel";
 import { ForumTags } from "@/components/report/ForumTags";
 import { knowsBrand } from "@/lib/geo-known-brand";
@@ -81,7 +84,7 @@ function useCountUpProgress(durationMs = 1100): number {
 }
 
 const HOME_CHECKS = [
-  { name: "AI 推不推薦你", why: "用客人會問的題目去問 Perplexity、ChatGPT、Google AI 摘要、Gemini，看點名了誰、有沒有你（最多勾三題）" },
+  { name: "AI 推不推薦你", why: "用客人會問的題目去問 Perplexity、ChatGPT、Google AI 摘要、Gemini，看點名了誰、有沒有你（最多勾 15 題）" },
   { name: "AI 為什麼沒推你", why: "每題列出初步原因、你最接近的網頁、AI 推了誰" },
   { name: "AI 怎麼說你", why: "品牌輪廓和評價，附四家 AI 的回答原文" },
   { name: "誰跟你搶客人", why: "AI 推過的業者各站在哪個市場位置，跟你差在哪" },
@@ -95,7 +98,7 @@ const HOME_STEPS = [
   {
     no: "02",
     title: "勾題目、問 AI",
-    body: "GEO 健檢列出網友問過的和客人可能會問的題目，勾最多三題去問四家 AI。",
+    body: "GEO 健檢列出網友問過的和客人可能會問的題目，勾最多 15 題去問四家 AI。",
     Icon: StepAuditIcon,
   },
   { no: "03", title: "看報告", body: "AI 推薦了誰、為什麼不是你、可以先補哪一頁。", Icon: StepReportIcon },
@@ -1260,7 +1263,7 @@ function questionOriginNote(rv: RecommendVisibility, cand: QuestionCandidates | 
   const n = { forum: 0, ai: 0, keyword: 0, custom: 0 };
   for (const q of rv.questions) n[q.origin ?? (q.source ? "forum" : rv.customQuestions ? "custom" : "ai")]++;
   const parts = [n.forum && `網友問過的 ${n.forum} 題`, n.ai && `AI 產生的 ${n.ai} 題`, n.keyword && `短關鍵字 ${n.keyword} 個`, n.custom && `自己寫的 ${n.custom} 題`].filter(Boolean);
-  const pool = cand ? `（從 AI 產生的 ${cand.ai.length} 題${cand.keywords?.length ? `、短關鍵字 ${cand.keywords.length} 個` : ""}裡勾${cand.forum.length ? `，題目參考網友在論壇問過的 ${cand.forum.length} 則問題` : ""}）` : "";
+  const pool = cand ? `（從 AI 產生的 ${cand.ai.length + (cand.more?.length ?? 0)} 題${cand.keywords?.length ? `、短關鍵字 ${cand.keywords.length} 個` : ""}裡勾${cand.forum.length ? `，題目參考網友在論壇問過的 ${cand.forum.length} 則問題` : ""}）` : "";
   return `這次問了 ${rv.questions.length} 題：${parts.join("、")}${pool}`;
 }
 
@@ -1984,7 +1987,7 @@ export default function HomeClient({
               </ul>
             </Section>
 
-            <Section k="02" eyebrow="HOW IT WORKS" title="三個步驟，GEO 健檢約 4 分鐘">
+            <Section k="02" eyebrow="HOW IT WORKS" title="三個步驟，GEO 健檢約 7 分鐘">
               {/* 小積木 2026-09-11 給的設計稿：長文字改成「圖示＋一句話」；間距數值是他用 tweaks 面板調出來的（靠左、圖示→編號 18px、左右 28px）。 */}
               <dl className="figs figs--steps mt-[30px] grid-cols-1 sm:grid-cols-3">
                 {HOME_STEPS.map((s) => (
@@ -2115,12 +2118,10 @@ export default function HomeClient({
                 ...(citedDomains.length > 0 ? [{ id: "citations", label: "AI 參考網站" }] : []),
                 ...(engine.brandVisibility.length > 0 ? [{ id: "brand-check", label: "品牌輪廓" }] : []),
                 ...(candidates ? [{ id: "forum", label: "網友相關問題" }] : []),
-                ...(me?.admin && reportJobId ? [{ id: "line-plan", label: "作戰清單（內部）" }] : []),
-                ...(me?.admin && reportJobId ? [{ id: "qa-sheet", label: "QA 清單（內部）" }] : []),
-                ...(me?.admin && reportJobId ? [{ id: "geo-tracker", label: "GEO 進度表（內部）" }] : []),
+                ...(me?.admin && reportJobId ? [{ id: "internal", label: "內部工具" }] : []),
                 { id: "health", label: "網站總體健檢" },
               ]}
-              active={reportPage}
+              active={isInternalTool(reportPage) ? "internal" : reportPage}
               onSelect={goPage}
             />
               </div>
@@ -2373,8 +2374,20 @@ export default function HomeClient({
             )}
 
             {reportKind === "geo" && me?.admin && reportJobId && (
+              <DashSection id="internal" title="內部工具" desc="只有公司帳號看得到">
+                <InternalTools onOpen={goPage} />
+              </DashSection>
+            )}
+
+            {reportKind === "geo" && me?.admin && reportJobId && reportPage === "client-report" && (
+              <DashSection id="client-report" title="客戶報告" right={<BackToTools onBack={() => goPage("internal")} />}>
+                <ClientReport key={reportJobId} jobId={reportJobId} onAsked={(r) => setRecommendOverride(r as RecommendVisibility)} rv={recommend as SlideInput["rv"] | null} brand={reportBrand || reportHost} origin={engine.origin} candidates={candidates} engine={engine} wcag={status?.wcag} />
+              </DashSection>
+            )}
+
+            {reportKind === "geo" && me?.admin && reportJobId && (
               <div className="mt-12">
-                <DashSection id="line-plan" title="作戰清單（內部）" desc="按「產生」才會跑（會花 AI 費用），挑產品線查 Google 和四家 AI，列出要做什麼。只有公司帳號看得到">
+                <DashSection id="line-plan" title="作戰清單" right={<BackToTools onBack={() => goPage("internal")} />} desc="按「產生」才會跑（會花 AI 費用），挑產品線查 Google 和四家 AI，列出要做什麼。只有公司帳號看得到">
                   <LinePlan jobId={reportJobId} />
                 </DashSection>
               </div>
@@ -2382,7 +2395,7 @@ export default function HomeClient({
 
             {reportKind === "geo" && me?.admin && reportJobId && (
               <div className="mt-12">
-                <DashSection id="qa-sheet" title="QA 清單（內部）" desc="填客戶要的主題，先到論壇找網友問過的題目給你勾，再寫回答、推薦產品、建議放哪頁。每一步按了才跑（會花 AI 費用）。只有公司帳號看得到">
+                <DashSection id="qa-sheet" title="QA 清單" right={<BackToTools onBack={() => goPage("internal")} />} desc="填客戶要的主題，先到論壇找網友問過的題目給你勾，再寫回答、推薦產品、建議放哪頁。每一步按了才跑（會花 AI 費用）。只有公司帳號看得到">
                   <QaSheet jobId={reportJobId} />
                 </DashSection>
               </div>
@@ -2390,7 +2403,7 @@ export default function HomeClient({
 
             {reportKind === "geo" && me?.admin && reportJobId && (
               <div className="mt-12">
-                <DashSection id="geo-tracker" title="GEO 進度表（內部）" desc="四家 AI 的提及率、推薦率、官網引用率、對手出現率、引用來源、資訊正確率，可下載 Excel">
+                <DashSection id="geo-tracker" title="GEO 進度表" right={<BackToTools onBack={() => goPage("internal")} />} desc="四家 AI 的提及率、推薦率、官網引用率、對手出現率、引用來源、資訊正確率，可下載 Excel">
                   <GeoTrackerView jobId={reportJobId} refreshKey={recommend?.askedAt} />
                 </DashSection>
               </div>

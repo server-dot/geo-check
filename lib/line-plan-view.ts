@@ -1,5 +1,9 @@
 import { pageName, type AskedRow, type LinePlan } from './line-plan-types';
 import type { RealQuestionSource } from './geo-real-questions';
+import { mentionsBrand, selfForms } from './brand-forms';
+
+// 你自己的叫法（跟報告標黃底同一套），判斷標題有沒有提到你
+export const planSelfForms = (plan: Pick<LinePlan, 'brand' | 'keywords' | 'analysis'>): string[] => [...new Set([plan.brand, ...selfForms(plan.brand, plan.keywords[0]?.page ?? '', plan.analysis?.aliases)])];
 
 // 作戰清單畫面、下載的 HTML、Excel 共用的整理規則（不叫 AI、不花錢）。
 
@@ -206,7 +210,7 @@ export function forumTopics(forum: PlanForumPost[], skip: string[] = []): { word
     .map((x) => ({ word: x.word, posts: [...x.ids].map((i) => forum[i]) }));
 }
 
-export function forumAdvice(forum: PlanForumPost[], brand: string, lines: string[]): ForumAdvice[] {
+export function forumAdvice(forum: PlanForumPost[], brand: string, lines: string[], self: string[]): ForumAdvice[] {
   if (forum.length < 3) return [];
   const out: ForumAdvice[] = [];
   const byKind = (id: ForumKindId) => forum.filter((f) => forumKind(f.title).id === id);
@@ -252,7 +256,7 @@ export function forumAdvice(forum: PlanForumPost[], brand: string, lines: string
   if (lineHit.length)
     out.push({
       title: `${lineHit.length} 則直接在講${[...new Set(lineHit.map((f) => f.line))].slice(0, 3).join('、')}，先顧這幾串`,
-      why: `這些跟你的產品線最相關，${forum.filter((f) => f.title.includes(brand)).length ? '' : `目前都沒提到 ${brand}。`}優先看這幾串在問什麼、別家怎麼被推薦。`,
+      why: `這些跟你的產品線最相關，${forum.some((f) => mentionsBrand(f.title, self)) ? '' : `目前都沒提到 ${brand}。`}優先看這幾串在問什麼、別家怎麼被推薦。`,
       examples: lineHit,
     });
 
@@ -312,7 +316,7 @@ export function askedRows(rv: AskedSource, skip: string[] = []): AskedRow[] {
     .map((q) => ({
       question: q.question,
       ai: PLAN_ENGINES.map((e) => {
-        const a = q.results.find((x) => x.engine.startsWith(e));
+        const a = q.results.find((x) => x.engine.startsWith(e) && x.engine !== 'Google AI 模式');
         return { engine: e === 'Google' ? 'Google AI 摘要' : e, state: a ? (a.namedSelf ? 'named' : 'not') : e === 'Google' && q.google === 'absent' ? 'absent' : 'failed' } as AskedRow['ai'][number];
       }),
     }));

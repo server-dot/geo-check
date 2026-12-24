@@ -3,8 +3,8 @@
 import { useEffect, useState } from "react";
 
 // 12-24：ChatGPT、Gemini 全改問網頁版後要等幾分鐘，等待畫面放一條照預估時間往前跑的進度條。
-// 預估秒數是 12-24 拿 aiqkangber.com 實跑量的（健檢約 3 分 40 秒、比較 2 分半）；超過預估就慢慢逼近 99%，不會停住也不會先滿。
-export const AUDIT_WAIT_SEC = 240;
+// 預估秒數是 12-24 拿 aiqkangber.com 實跑量的（健檢 6 分 51 秒、比較 2 分半）；超過預估就慢慢逼近 99%，不會停住也不會先滿。
+export const AUDIT_WAIT_SEC = 420;
 export const COMPARE_WAIT_SEC = 180;
 
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;

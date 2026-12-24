@@ -5,8 +5,9 @@
 import type { AuditJob } from './geo-audit-jobs';
 import type { LinePlan, PlanDirection } from './line-plan-types';
 import { hostnameOf } from './geo-brand-visibility';
-import { brandSlugs, classifySource, SOURCE_LABEL, type SourceType } from './geo-source-type';
-import { FORUM_KINDS, forumKind, forumTopics, planForum, rankText, rivalSentences } from './line-plan-view';
+import { mentionsBrand } from './brand-forms';
+import { classifyCited, SOURCE_LABEL, type SourceType } from './geo-source-type';
+import { FORUM_KINDS, forumKind, forumTopics, planForum, planSelfForms, rankText, rivalSentences } from './line-plan-view';
 import { paidFetch } from './paid-fetch';
 import { noteOpenRouterFailure } from './openrouter-health';
 import { SITE_URL } from './site';
@@ -46,16 +47,16 @@ export function buildFacts(plan: LinePlan, report: Partial<AuditJob> = {}): Fact
   const intro = pf?.summaries ?? pf?.intros ?? [];
   pf?.engines.forEach((e, i) => intro[i] && facts.push(`${shortEngine(e)} 介紹 ${brand}：「${short(intro[i], 110)}」`));
   // AI 推薦的其他品牌（只列名字，不用次數當依據）
-  const others = (a?.names ?? []).filter((n) => !n.isSelf && n.kind !== 'channel').map((n) => n.name);
+  const rivals = (a?.names ?? []).filter((n) => !n.isSelf && n.kind !== 'channel');
+  const others = rivals.map((n) => n.name);
   if (others.length) facts.push(`AI 回答這些關鍵字時推薦的其他品牌：${others.slice(0, 10).join('、')}`);
   // 引用來源分類
-  const slugs = brandSlugs(others);
   const by: Record<SourceType, Map<string, number>> = { self: new Map(), competitor: new Map(), shop: new Map(), media: new Map(), social: new Map(), other: new Map() };
   for (const q of a?.questions ?? [])
     for (const r of q.results)
       for (const c of r.citations) {
         const h = hostnameOf(c.url);
-        const m = by[classifySource(h, c.isSelf, slugs)];
+        const m = by[classifyCited(h, c.isSelf, rivals)];
         m.set(h, (m.get(h) ?? 0) + 1);
       }
   for (const t of Object.keys(by) as SourceType[]) {
@@ -93,7 +94,7 @@ export function buildFacts(plan: LinePlan, report: Partial<AuditJob> = {}): Fact
     const lines = [...new Set(plan.keywords.map((k) => k.line))];
     const topics = forumTopics(forum, [brand, ...lines]);
     if (topics.length) facts.push(`網友發問最常出現的詞：${topics.map((t) => `「${t.word}」${t.posts.length} 則（例：${short(t.posts[0].title, 30)}）`).join('、')}`);
-    const self = forum.filter((f) => f.title.toLowerCase().includes(brand.split(/\s/)[0].toLowerCase())).length;
+    const self = forum.filter((f) => mentionsBrand(f.title, planSelfForms(plan))).length;
     facts.push(`網友發問標題提到 ${brand} 的有 ${self} 則`);
   }
   // 改善細項摘要

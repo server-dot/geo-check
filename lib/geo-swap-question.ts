@@ -1,5 +1,5 @@
 import type { AuditJob } from './geo-audit-jobs';
-import type { VisibilityAnswer } from './geo-brand-visibility';
+import { AI_MODE, type VisibilityAnswer } from './geo-brand-visibility';
 import { merge } from './geo-brandless';
 import { addReasons, profileIntros } from './geo-reasons';
 import { matchQuestionsToPages, type MatchPage } from './geo-content-match';
@@ -45,7 +45,7 @@ export async function swapQuestion(args: {
   origin: string;
   ctx?: { pages: MatchPage[]; siteExternalLinks: string[] };
   apiKey: string;
-  skipGaps?: boolean; // 私人帳號看不到原因和建議，不跑
+  skipGaps?: boolean; // 私人帳號看不到「可以補上」，不跑
 }): Promise<RecommendVisibility> {
   const { from, to, input, origin, apiKey } = args;
   const data = recheckNamedSelf({ ...args.data, recommendVisibility: args.data.recommendVisibility ?? null });
@@ -54,7 +54,7 @@ export async function swapQuestion(args: {
   if (!rv0 || at < 0) throw new Error('找不到要換掉的題目');
 
   const [fresh, site] = await Promise.all([
-    runRecommendVisibility(input, origin, [to]),
+    runRecommendVisibility(input, origin, [to], undefined, rv0.questions.some((q) => q.results.some((r) => r.engine === AI_MODE))),
     args.ctx?.pages.length ? Promise.resolve({ pages: args.ctx.pages, links: args.ctx.siteExternalLinks }) : sitePages(origin),
   ]);
   if (!fresh?.questions.length) throw new Error('新題目沒有拿到任何回答');

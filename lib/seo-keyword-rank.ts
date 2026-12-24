@@ -70,11 +70,11 @@ async function resolveGoto(u: string): Promise<string> {
   }
 }
 
-async function googleOrganic(q: string): Promise<Organic[] | null> {
+async function googleOrganic(q: string, page = 1): Promise<Organic[] | null> {
   const key = process.env.BRIGHTDATA_API_KEY;
   const zone = process.env.BRIGHTDATA_SERP_ZONE || 'serp_api1';
   if (!key) return null;
-  const url = `https://www.google.com.tw/search?q=${encodeURIComponent(q)}&hl=zh-TW&gl=tw&brd_json=1`;
+  const url = `https://www.google.com.tw/search?q=${encodeURIComponent(q)}&hl=zh-TW&gl=tw${page > 1 ? `&start=${(page - 1) * 10}` : ''}&brd_json=1`;
   for (let attempt = 0; attempt < 2; attempt++) {
     // Bright Data 失敗時會回 200＋「This query recently failed… try again after 15 seconds」，要等過才能重試
     if (attempt > 0) await new Promise((r) => setTimeout(r, 16_000));
@@ -111,6 +111,19 @@ async function googleOrganic(q: string): Promise<Organic[] | null> {
     }
   }
   return null;
+}
+
+// 第一頁沒有才往後找（客戶報告用）：before＝前面幾頁一共列了幾個。查失敗就停在那頁，pages 記真的查到第幾頁，不能說成「都沒有」
+export async function findDeeper(q: string, origin: string, before: number, maxPage = 3): Promise<{ rank: number | null; pages: number }> {
+  let seen = before;
+  for (let page = 2; page <= maxPage; page++) {
+    const rows = await googleOrganic(q, page);
+    if (!rows) return { rank: null, pages: page - 1 };
+    const i = rows.findIndex((o) => isSameSite(o.domain, hostnameOf(origin)));
+    if (i >= 0) return { rank: seen + i + 1, pages: page };
+    seen += rows.length;
+  }
+  return { rank: null, pages: maxPage };
 }
 
 async function outline(input: string): Promise<PageOutline | null> {

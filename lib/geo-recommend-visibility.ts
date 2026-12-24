@@ -1,5 +1,5 @@
 import { brandMatcher, compact, selfForms, splitByBrand } from './brand-forms';
-import { runVisibilityQueries, hostnameOf, isSameSite, cleanBrandName, siteStem, selfShortName, type VisibilityAnswer } from './geo-brand-visibility';
+import { askAiMode, runVisibilityQueries, hostnameOf, isSameSite, cleanBrandName, siteStem, selfShortName, type VisibilityAnswer } from './geo-brand-visibility';
 import type { RealQuestionSource } from './geo-real-questions';
 import { SITE_URL } from '@/lib/site';
 import type { ContentMatch } from './geo-content-match';
@@ -18,7 +18,7 @@ import { paidFetch } from './paid-fetch';
 // 的那一頁：客戶問「有沒有推薦的 XX」時，AI 推的是誰、有沒有你。
 //
 // 2026-11-11 改成三步：健檢時列出候選題（網友在論壇問過的全部列出＋AI 讀首頁產生的，見 geo-real-questions.ts），
-// 使用者在報告上勾最多 3 題（或自己寫），勾完才拿去問即時搜尋引擎，再從回答裡把「被點名推薦的名字」抽出來彙總。
+// 使用者在報告上勾最多 15 題（或自己寫），勾完才拿去問即時搜尋引擎，再從回答裡把「被點名推薦的名字」抽出來彙總。
 // 網友問過＝知道有人這樣問，不知道多少人問；AI 產生的是推估——都不能包裝成需求量。
 //
 // 成本：每題 Perplexity、ChatGPT、Google 各問一次（11-12 起不換說法），加 1 次抽名字。
@@ -61,6 +61,7 @@ export interface RecommendCandidates {
   ai: string[];
   // 短關鍵字：從首頁商品／服務分類抓「品項＋推薦」，一般人打進搜尋框的那種。11-11 前的紀錄沒有這欄
   keywords?: string[];
+  more?: string[]; // 換題時按「AI 再出 10 題」加出來的（12-23：15 題全問完就沒有題可換）
   // 從檢測紀錄打開的報告也要能勾題來問：問題要拿品牌名、首頁資訊當原料，跟著存進紀錄
   input: RecommendInput;
 }
@@ -144,10 +145,10 @@ export function servicesBlock(input: RecommendInput): string {
 export const SPREAD_SERVICES = `- 這個網站如果有好幾種服務或產品線，題目要平均分到各項（看服務／產品頁），同一個服務、工具或品項最多佔三分之一，不要全擠在首頁最常出現的那一項。`;
 
 const MODEL = 'openai/gpt-4.1-mini';
-// 一次最多勾幾題：每題要問 Perplexity、ChatGPT、Google 各一次，題目多了等太久也太貴
-export const MAX_PICKED_QUESTIONS = 3;
-// 公司帳號（GEO 進度表）一次最多問幾題：每題問三家，60 題約 US$3～5
-export const MAX_PICKED_QUESTIONS_ADMIN = 60;
+// 一次最多勾幾題。12-23 從 3 題改 15 題：ChatGPT、Gemini 改抓網頁版後一題問四家約 US$0.01，3 題換一題結果就翻掉，太少
+export const MAX_PICKED_QUESTIONS = 15;
+// 公司帳號一次最多問幾題（12-23 從 60 改 90）
+export const MAX_PICKED_QUESTIONS_ADMIN = 90;
 // AI 產生的候選題數量（使用者從中勾）
 const AI_CANDIDATE_COUNT = 10;
 const KEYWORD_COUNT = 5;
@@ -192,7 +193,7 @@ export function parseJson<T>(text: string): T | null {
 
 // 題目一定不能含品牌名——含了就變成「AI 認不認得你」，不是「AI 推不推你」。
 // 三種題型分開要求，避免模型三題都生「有沒有推薦的 XX」這種同型題。
-function buildQuestionPrompt(input: RecommendInput, count: number, forum: string[]): string {
+function buildQuestionPrompt(input: RecommendInput, count: number, forum: string[], avoid: string[] = []): string {
   const lead = input.leadParagraphs.slice(0, 3).join('\n');
   const ref = forum.length
     ? `
@@ -229,14 +230,16 @@ ${SPREAD_SERVICES}
   - 看不出來就用「哪些」「有什麼推薦」這種不限型態的說法。
 - 主題要貼著這個網站實際在賣、在做的東西（看內文與商品分類，不要只看標題），不要泛到「AI 工具推薦」「線上購物平台」這種太大的題。
 ${PRODUCT_NOT_CONTENT}
-- 上面網友的問題如果在問食譜、做法、心得，跟這個網站賣的東西無關，就不要跟著問。
+${avoid.length ? `- 下面這些題已經有了，不要重複，也不要只換幾個字；要問別的需求、別的服務項目或別種客人：
+${avoid.map((q) => `  ・${q}`).join('\n')}
+` : ''}- 上面網友的問題如果在問食譜、做法、心得，跟這個網站賣的東西無關，就不要跟著問。
 
 只回傳 JSON：{"questions":["問題一","問題二","…"]}`;
 }
 
 // forum：網友在論壇問過的問題，給 AI 參考（11-11 小積木：網友題只列出來看，勾的是 AI 參考它們產生的題目）
-export async function generateRecommendQuestions(input: RecommendInput, apiKey: string, count = AI_CANDIDATE_COUNT, forum: string[] = []): Promise<string[]> {
-  const raw = await askJson(buildQuestionPrompt(input, count, forum), apiKey, 2000);
+export async function generateRecommendQuestions(input: RecommendInput, apiKey: string, count = AI_CANDIDATE_COUNT, forum: string[] = [], avoid: string[] = []): Promise<string[]> {
+  const raw = await askJson(buildQuestionPrompt(input, count, forum, avoid), apiKey, 2000);
   const parsed = parseJson<{ questions?: unknown }>(raw);
   const list = Array.isArray(parsed?.questions) ? parsed!.questions : [];
   const brand = input.brandName.toLowerCase();
@@ -248,7 +251,7 @@ export async function generateRecommendQuestions(input: RecommendInput, apiKey: 
     .filter((q) => !brand || !brandTokens(input.brandName).some((t) => q.toLowerCase().includes(t)))
     // 只問「怎麼挑／怎麼選」、沒要名單的題，AI 只會講方法（規則寫了模型還是會出，11-11 aiqkangber 兩題）
     .filter((q) => !/(怎麼|如何|要怎樣)(挑|選)/.test(q) || /推薦|哪(幾|些|家|間|個|裡)|誰/.test(q))
-    .filter((q, i, arr) => arr.indexOf(q) === i)
+    .filter((q, i, arr) => arr.indexOf(q) === i && !avoid.includes(q))
     .slice(0, count);
 }
 
@@ -483,7 +486,7 @@ ${names.map((n, i) => `(${i}) ${n}`).join('\n')}
 - 只列有兩個以上寫法的組。name 從那一組的寫法裡挑一個：品牌名完整、不帶商品名的。
 
 只回傳 JSON：{"groups":[{"ids":[0,3],"name":"…"}]}`;
-  const p = parseJson<{ groups?: { ids?: unknown; name?: unknown }[] }>(await askJson(prompt, apiKey, 900, 'openai/gpt-4.1').catch(() => ''));
+  const p = parseJson<{ groups?: { ids?: unknown; name?: unknown }[] }>(await askJson(prompt, apiKey, 3000, 'openai/gpt-4.1').catch(() => ''));
   for (const g of Array.isArray(p?.groups) ? p!.groups! : []) {
     const members = [...new Set((Array.isArray(g.ids) ? g.ids : []).map(Number))].map((i) => names[i]).filter(Boolean);
     if (members.length < 2 || members.some((m) => out.has(m))) continue;
@@ -990,6 +993,7 @@ export async function runRecommendVisibility(
   origin: string,
   picked: PickedQuestion[],
   onStep?: (s: string) => void,
+  aiMode = false, // 多問 Google AI 模式：只有公司帳號的推薦題開，進度表、作戰清單維持四家才能跟之前比
 ): Promise<RecommendVisibility | null> {
   const apiKey = process.env.OPENROUTER_API_KEY;
   if (!apiKey || !input.brandName) return null;
@@ -1006,10 +1010,11 @@ export async function runRecommendVisibility(
   const ask = (q: string) => runVisibilityQueries(byQuestion.get(q)?.aboutBrand ? `${q} 請附上來源網址。` : `${q} 請具體推薦幾個，並附上來源網址。`, origin, 1800, q);
   const askOne = async (question: string) => {
       // Google 用原題直接搜（一般人就是這樣打進 Google 的），不加「請附來源網址」那串
-      const [answers, google] = await Promise.all([ask(question), fetchGoogleAio(question, origin)]);
+      const [answers, google, mode] = await Promise.all([ask(question), fetchGoogleAio(question, origin), aiMode ? askAiMode(question, origin) : null]);
       const tagged = [
         ...(answers ?? []).map((a) => ({ a, q: question })),
         ...(google?.status === 'present' ? [{ a: google.answer, q: question }] : []),
+        ...(mode ? [{ a: mode, q: question }] : []),
       ];
       const results: RecommendAnswer[] = tagged.map(({ a, q }) => {
         const named = mentionsSelf(a.answer, input.brandName, domain, a.citations, input.aliases);
@@ -1020,11 +1025,19 @@ export async function runRecommendVisibility(
       return { question, ...(p?.source ? { source: p.source } : {}), ...(p?.aboutBrand ? { aboutBrand: true } : {}), origin: p?.origin ?? 'custom', google: googleState, results };
   };
   // 一次最多同時問 3 題：作戰清單一次 8 題，全部一起送會撞代查服務的同時查詢上限
-  const perQuestion: RecommendQuestionResult[] = [];
-  for (let i = 0; i < questions.length; i += 3) {
-    onStep?.(`問 AI ${Math.min(i + 3, questions.length)}/${questions.length} 題…`);
-    perQuestion.push(...(await Promise.all(questions.slice(i, i + 3).map(askOne))));
-  }
+  // 12-23 改成問完一題就補下一題：網頁版快慢差很多，整批等最慢那題的話 15 題要多等很久
+  const perQuestion: RecommendQuestionResult[] = new Array(questions.length);
+  let next = 0;
+  let done = 0;
+  onStep?.(`問 AI 0/${questions.length} 題…`);
+  const worker = async () => {
+    while (next < questions.length) {
+      const i = next++;
+      perQuestion[i] = await askOne(questions[i]);
+      onStep?.(`問 AI ${++done}/${questions.length} 題…`);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(3, questions.length) }, worker));
   onStep?.('整理 AI 推薦了誰…');
   const questionsWithAnswers = perQuestion.filter((q) => q.results.length > 0);
   if (questionsWithAnswers.length === 0) return null;

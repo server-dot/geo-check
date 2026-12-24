@@ -7,7 +7,7 @@ import { track } from "@/lib/ga";
 // 1. 列出網友在論壇真的問過的相關問題（全部，附原文連結）——只給人看，不能勾
 // 2. AI 參考這些網友問題＋首頁產生 10 題長句，另從首頁商品分類抓 5 個短關鍵字（「私密清潔凝露推薦」）
 // 3. 使用者從 AI 題裡勾（或自己寫），按「問 AI」才真的去問
-// 一次最多 3 題：每題要問 Perplexity、ChatGPT、Google 各一次。
+// 一次最多 15 題（12-23 從 3 題放寬），剛好是 AI 題 10＋短關鍵字 5 全勾。
 
 export interface QuestionCandidates {
   forum: { question: string; source: { site: string; title: string; link: string } }[];
@@ -15,19 +15,19 @@ export interface QuestionCandidates {
   forumFailed?: boolean;
   ai: string[];
   keywords?: string[]; // 短關鍵字「品項＋推薦」；11-11 前的紀錄沒有
+  more?: string[]; // 換題時 AI 再出的
   input?: { brandName: string; displayName?: string; askName?: string };
 }
 
-export const MAX_PICK = 3;
-// 公司帳號（12-08）：不限 3 題、自己寫可以一次貼多題（一行一題），最多 60 題，題目可以有品牌名；
+export const MAX_PICK = 15;
+// 公司帳號（12-08）：自己寫可以一次貼多題（一行一題），最多 90 題，題目可以有品牌名；
 // 在背景跑（/api/geo/tracker），跑完同時產生 GEO 進度表
-export const MAX_PICK_ADMIN = 60;
-
-// 伺服器在背景問，每 4 秒看好了沒；偶爾一次連不上不算失敗，連續 5 次才算
+export const MAX_PICK_ADMIN = 90;
 // 一題約多少（12-24）：12-23 xway 15 題實際錄音合計約 US$0.62（含補什麼內容、評價、對手定位），一題 0.04，取 0.05。
 // 網頁版抓不到、退回 API 的題會貴到 0.15 左右。
 const ASK_USD = 0.05;
 
+// 伺服器在背景問，每 4 秒看好了沒；偶爾一次連不上不算失敗，連續 5 次才算
 export async function askRecommend<R>(jobId: string, body: { questions: string[]; replace?: string }): Promise<R> {
   const res = await fetch("/api/geo/recommend", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jobId, ...body }) });
   let data = await res.json();
@@ -74,6 +74,11 @@ export function QuestionPicker<R>({
   const full = picked.length >= max;
   function toggle(q: string) {
     setPicked((prev) => (prev.includes(q) ? prev.filter((p) => p !== q) : prev.length >= max ? prev : [...prev, q]));
+  }
+  const suggested = [...ai, ...keywords];
+  const allOn = suggested.every((q) => picked.includes(q));
+  function toggleAll() {
+    setPicked((prev) => (allOn ? prev.filter((q) => !known.has(q)) : [...prev, ...suggested.filter((q) => !prev.includes(q))].slice(0, max)));
   }
   function addCustom() {
     const lines = (admin ? draft.split("\n") : [draft]).map((l) => l.trim().replace(/^\d+[.、)）]\s*/, "")).filter(Boolean);
@@ -173,6 +178,11 @@ export function QuestionPicker<R>({
 
       <h3 className="mt-6 text-[16px] font-semibold text-ink">
         AI 產生的 <span className="font-normal text-ink3">{ai.length > 0 ? `${ai.length} 題・${forum.length > 0 ? "參考上面網友的問題和你的首頁" : "讀你的首頁推估"}，勾最多 ${max} 題` : ""}</span>
+        {suggested.length > 0 && (
+          <button type="button" onClick={toggleAll} disabled={busy || (!allOn && full)} className="ml-3 rounded-lg border border-line px-3 py-1 text-[14px] font-semibold text-ink disabled:opacity-50">
+            {allOn ? "全部取消" : "全選"}
+          </button>
+        )}
       </h3>
       {ai.length > 0 ? <ul className="mt-2 space-y-0.5">{ai.map((q) => row(q))}</ul> : <p className="mt-1 text-[15px] text-ink3">這次沒有產生題目。</p>}
 
@@ -220,7 +230,7 @@ export function QuestionPicker<R>({
 
       <div className="mt-6 flex flex-wrap items-center gap-3 border-t border-line pt-4">
         <button type="button" onClick={submit} disabled={busy || picked.length === 0} className="rounded-lg bg-ink px-5 py-2.5 text-[15px] font-semibold text-paper disabled:opacity-50">
-          {busy ? (admin ? step || "開始…" : "問 AI 中，約 5～10 分鐘，可以先關掉，晚點回來看…") : `問 AI（已勾 ${picked.length}/${max}）${admin ? `・約 US$${(picked.length * ASK_USD).toFixed(2)}` : ""}`}
+          {busy ? (admin ? step || "開始…" : `問 AI 中，最久約 ${Math.ceil(picked.length / 3) * 10} 分鐘，可以先關掉，晚點回來看…`) : `問 AI（已勾 ${picked.length}/${max}）${admin ? `・約 US$${(picked.length * ASK_USD).toFixed(2)}` : ""}`}
         </button>
         {onCancel && (
           <button type="button" onClick={onCancel} disabled={busy} className="text-[15px] text-ink3">

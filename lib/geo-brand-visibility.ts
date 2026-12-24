@@ -86,12 +86,34 @@ interface WebTarget {
   url: string;
   extra?: Record<string, unknown>;
   rawPrompt?: boolean; // 用客人會打的原句問
+  bad?: RegExp; // 回來的不是 AI 回答，要重抓
 }
 const BRIGHTDATA_BASE = 'https://api.brightdata.com/datasets/v3';
 const WEB_TARGETS: Record<string, WebTarget> = {
   ChatGPT: { label: 'ChatGPT（網頁版）', dataset: 'gd_m7aof0k82r803d5bjm', url: 'https://chatgpt.com/', extra: { web_search: true }, rawPrompt: true },
   Gemini: { label: 'Gemini（網頁版）', dataset: 'gd_mbz66arm2mf9cu856y', url: 'https://gemini.google.com/' },
 };
+
+// Google AI 模式（12-23 加，公司帳號的推薦題才問）：跟 AI 摘要是兩回事，Ahrefs 比過引用網址只有 13.7% 相同。
+// 三個坑：有時不給 AI 回答、改給搜尋結果清單（實測 3 題 1 題）；引用只給到網站首頁；正文夾來源標籤和 Google 轉址。沒有 API 備援
+export const AI_MODE = 'Google AI 模式';
+export async function askAiMode(question: string, origin: string): Promise<VisibilityAnswer | null> {
+  const url = `https://www.google.com/search?udm=50&q=${encodeURIComponent(question)}`;
+  const got = await askWeb({ label: AI_MODE, dataset: 'gd_mcswdt6z2elth3zqr2', url, extra: { hl: 'zh-TW' }, bad: /^[\s\S]{0,60}熱門網路搜尋結果/ }, question, hostnameOf(origin));
+  if (!got) return null;
+  const citations = got.citations.filter((c) => !/^google\./.test(hostnameOf(c.url).replace(/^www\./, '')));
+  return { ...got, citations, citedSelf: citations.some((c) => c.isSelf) };
+}
+const DATA_IMG = /!\[[^\]]*\]\(data:[^)]*\)/g;
+function cleanAiMode(s: string): string {
+  return s
+    .replace(/\\?\[醒目顯示(?:開始|結束)\\?\]/g, '')
+    .replace(/\u2060?[ \u00a0]*([^\n\u2060|]{1,40}?)[ \u00a0]*(?:\+\d+)?[ \u00a0]*!\[\]\(data:[^)]*\)[ \u00a0]*\1[ \u00a0]*(?:\+\d+)?/g, '')
+    .replace(DATA_IMG, '')
+    .replace(/\[([^\]]+)\]\(\/goto\?[^)]*\)/g, '$1')
+    .replace(/[\u2060\u00a0]+/g, ' ')
+    .replace(/(\S) {2,}/g, '$1 ');
+}
 
 interface WebRow {
   answer_text_markdown?: string | null;
@@ -186,12 +208,16 @@ async function submitWeb(t: WebTarget, prompt: string, headers: Record<string, s
 }
 
 async function fetchWebText(t: WebTarget, prompt: string, headers: Record<string, string>): Promise<string | null> {
+  const isBad = (text: string) => !!t.bad && !parseRows(text).some((r) => {
+    const a = (r.answer_text_markdown || r.answer_text || '').replace(DATA_IMG, ''); // 前面常先放一排網站小圖示
+    return !!a.trim() && !t.bad!.test(a);
+  });
   const start = Date.now();
   const ids: string[] = [];
   const submit = async () => {
     const got = await submitWeb(t, prompt, headers);
     if (got?.id) ids.push(got.id);
-    return got?.text;
+    return got?.text && !isBad(got.text) ? got.text : undefined;
   };
   const first = await submit();
   if (first) return first;
@@ -209,12 +235,12 @@ async function fetchWebText(t: WebTarget, prompt: string, headers: Record<string
       const res = await paidFetch(`${BRIGHTDATA_BASE}/snapshot/${id}?format=json`, { headers, signal: AbortSignal.timeout(60_000) }).catch(() => null);
       if (res?.status === 200) {
         const text = await res.text();
-        if (parseRows(text).some((r) => r.answer_text_markdown || r.answer_text)) return text;
+        if (parseRows(text).some((r) => r.answer_text_markdown || r.answer_text) && !isBad(text)) return text;
         ids.splice(ids.indexOf(id), 1); // 跑完但沒有回答
       } else if (res && res.status !== 202 && res.status < 500 && res.status !== 429) ids.splice(ids.indexOf(id), 1);
     }
   }
-  console.error(`[${t.label}] 等了 ${WEB_WAIT_MS / 60_000} 分鐘沒回來，改問 API`);
+  console.error(`[${t.label}] 等了 ${WEB_WAIT_MS / 60_000} 分鐘沒回來`);
   return null;
 }
 
@@ -226,7 +252,8 @@ async function askWeb(t: WebTarget, prompt: string, domain: string): Promise<Vis
     const text = await fetchWebText(t, prompt, { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' });
     if (!text) return null;
     const r = parseRows(text)[0];
-    const answer = cleanWebMarkdown(r?.answer_text_markdown || r?.answer_text || '');
+    const raw = r?.answer_text_markdown || r?.answer_text || '';
+    const answer = cleanWebMarkdown(t.label === AI_MODE ? cleanAiMode(raw) : raw);
     if (!answer) return null;
     const seen = new Set<string>(); // Gemini 同一頁引用幾句就列幾次；它的正文沒有 [n]，合併不影響編號
     const citations = [...(r.citations ?? [])]
@@ -390,7 +417,7 @@ export async function runVisibilityQueries(
 export { siteStem } from './brand-forms';
 export { cleanBrandName, selfShortName }; // 搬到 geo-self-name（前端也要用，那支不能碰到 node:fs）
 
-export async function checkBrandVisibility(brandName: string, origin: string, askName?: string): Promise<BrandVisibilityResult[]> {
+export async function checkBrandVisibility(brandName: string, origin: string, askName?: string, aiMode = false): Promise<BrandVisibilityResult[]> {
   if (!brandName) return [];
 
   // 問題改成要 AI 介紹品類、產品、特色、價格、通路（品牌輪廓用），Google 另外查一次 AI 摘要。
@@ -399,12 +426,13 @@ export async function checkBrandVisibility(brandName: string, origin: string, as
   // askName：不會被認成別的東西的寫法（identifyBrand），「Simply」單獨問會變成英文單字
   const asked = askName || short;
   const query = profileQuery(asked);
-  const [llm, google] = await Promise.all([
+  const [llm, google, mode] = await Promise.all([
     runVisibilityQueries(query, origin, 1800),
     fetchGoogleAio(profileGoogleQuery(asked), origin).catch(() => null),
+    aiMode ? askAiMode(query, origin).catch(() => null) : null, // 公司帳號才問（12-23），跟推薦題一致
   ]);
   if (!llm) return [];
-  const answers = [...llm, ...(google?.status === 'present' ? [google.answer] : [])];
+  const answers = [...llm, ...(google?.status === 'present' ? [google.answer] : []), ...(mode ? [mode] : [])];
 
   return answers.map((a) => {
     const mentionsBrand = a.answer.includes(short);

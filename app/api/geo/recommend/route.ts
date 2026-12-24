@@ -1,18 +1,19 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { setAiFeature, withAiCost } from '@/lib/ai-cost';
-import { getAuditHistory, saveAuditHistory } from '@/lib/audit-history';
-import { getAuditJob, getAuditJobContext, updateAuditJob, type AuditJob } from '@/lib/geo-audit-jobs';
-import { MAX_PICKED_QUESTIONS, sanitizeCustomQuestions, type PickedQuestion, type RecommendCandidates } from '@/lib/geo-recommend-visibility';
+import { getAuditHistory } from '@/lib/audit-history';
+import { getAuditJob, getAuditJobContext, type AuditJob } from '@/lib/geo-audit-jobs';
+import { MAX_PICKED_QUESTIONS, MAX_PICKED_QUESTIONS_ADMIN, generateRecommendQuestions, sanitizeCustomQuestions, type PickedQuestion, type RecommendCandidates } from '@/lib/geo-recommend-visibility';
 import { askPickedQuestions } from '@/lib/geo-recommend-ask';
 import { LIMITS, clientIp, hoursLeft, takeDaily } from '@/lib/rate-limit';
 import { getSessionUser, isAdmin } from '@/lib/auth';
 import { lockRecommend } from '@/lib/report-lock';
-import { loadOwnReport } from '@/lib/report-access';
+import { ACCESS_ERROR, loadOwnReport } from '@/lib/report-access';
+import { keepPrevious } from '@/lib/geo-trend';
 import { swapNote, swapQuestion } from '@/lib/geo-swap-question';
 
 // 使用者勾好推薦題（網友問過的、AI 產生的，或自己寫的）按「問 AI」。2026-11-11 起健檢不自動問推薦題，
 // 一律走這支。剛跑完的健檢用記憶體裡的 job（有爬到的頁面，第 2 關能判斷）；
-// 從檢測紀錄打開的舊報告 job 已經清掉，改用紀錄裡存的候選題原料，沒有頁面就不比對第 2 關。
+// 從檢測紀錄打開的舊報告 job 已經清掉，改用紀錄裡存的候選題原料，頁面重爬一次（免費）。
 //
 // 12-16 起在背景跑：ChatGPT、Gemini 改問網頁版後要等 1～10 分鐘，等到好才回會斷線。
 // POST 開跑就回 { running: true }，前端每 4 秒 GET ?jobId= 看好了沒；結果照樣存進報告，中途關掉頁面也不會白問。
@@ -38,6 +39,28 @@ type Payload = {
   recommendCandidates?: RecommendCandidates | null;
   brandInsights?: AuditJob['brandInsights'];
 };
+
+// 換題時備用題用完了：AI 再出 10 題，避開已經有的，存進報告（一次不到 US$0.01）
+export const PUT = withAiCost('GEO AI 再出題', more);
+async function more(req: NextRequest) {
+  const body = (await req.json().catch(() => null)) as { jobId?: unknown } | null;
+  const r = await loadOwnReport(req, typeof body?.jobId === 'string' ? body.jobId : '');
+  if (typeof r === 'string') return NextResponse.json({ error: ACCESS_ERROR[r][1] }, { status: ACCESS_ERROR[r][0] });
+  const cand = r.data.recommendCandidates;
+  const apiKey = process.env.OPENROUTER_API_KEY;
+  if (!cand?.input) return NextResponse.json({ error: '找不到這份報告的題目資料，請重新健檢一次。' }, { status: 410 });
+  if (!apiKey) return NextResponse.json({ error: 'AI 服務沒有設定' }, { status: 503 });
+  if (!isAdmin(r.user.email)) {
+    const limited = takeDaily('more-questions', clientIp(req), 10);
+    if (limited) return NextResponse.json({ error: `今天出題次數用完了，${hoursLeft(limited.retryAfterMs)}後可以再出。` }, { status: 429 });
+  }
+  const have = [...new Set([...cand.ai, ...(cand.keywords ?? []), ...(cand.more ?? []), ...(r.data.recommendVisibility?.questions ?? []).map((q) => q.question)])];
+  const fresh = await generateRecommendQuestions(cand.input, apiKey, 10, cand.forum.map((f) => f.source.title), have).catch(() => [] as string[]);
+  if (!fresh.length) return NextResponse.json({ error: '這次沒有出到新的題目，請再試一次。' }, { status: 502 });
+  const all = [...(cand.more ?? []), ...fresh];
+  await r.save({ recommendCandidates: { ...cand, more: all } });
+  return NextResponse.json({ more: all });
+}
 
 export const POST = withAiCost('GEO 問 AI 推薦題', post);
 async function post(req: NextRequest) {
@@ -70,7 +93,7 @@ async function post(req: NextRequest) {
     const q = typeof r === 'string' ? r.trim() : r && typeof r === 'object' && typeof (r as { question?: unknown }).question === 'string' ? (r as { question: string }).question.trim() : '';
     if (!q || picked.some((p) => p.question === q)) continue;
     if (candidates?.keywords?.includes(q)) picked.push({ question: q, origin: 'keyword' });
-    else if (candidates?.ai.includes(q)) picked.push({ question: q, origin: 'ai' });
+    else if (candidates?.ai.includes(q) || candidates?.more?.includes(q)) picked.push({ question: q, origin: 'ai' });
     else {
       const [clean] = sanitizeCustomQuestions([q], input.brandName);
       if (!clean) {
@@ -88,7 +111,8 @@ async function post(req: NextRequest) {
     if (picked.length !== 1) return NextResponse.json({ error: '一次換一題' }, { status: 400 });
     if (asked.some((q) => q.question === picked[0].question)) return NextResponse.json({ error: '這題已經在報告裡了' }, { status: 400 });
   }
-  if (picked.length > MAX_PICKED_QUESTIONS) return NextResponse.json({ error: `一次最多問 ${MAX_PICKED_QUESTIONS} 題` }, { status: 400 });
+  const max = isAdmin(user.email) ? MAX_PICKED_QUESTIONS_ADMIN : MAX_PICKED_QUESTIONS;
+  if (picked.length > max) return NextResponse.json({ error: `一次最多問 ${max} 題` }, { status: 400 });
 
   const key = `${user.email}|${jobId}`;
   const going = running.get(key);
@@ -108,6 +132,15 @@ async function post(req: NextRequest) {
   const apiKey = process.env.OPENROUTER_API_KEY;
   if (!apiKey) return NextResponse.json({ error: 'AI 服務沒有設定' }, { status: 503 });
   const origin = ctx?.origin ?? new URL(data.url).origin;
+  // 每月再問同一組題目：花錢之前先把上一次的結果另存，存不起來就不問
+  if (!from && !firstAsk) {
+    try {
+      await keepPrevious(jobId, picked.map((p) => p.question));
+    } catch (e) {
+      console.error('[recommend] 保留上一次結果失敗', jobId, e);
+      return NextResponse.json({ error: '上一次的結果沒有存好，先不重問，請再按一次。' }, { status: 500 });
+    }
+  }
   const state: RunState = {};
   running.set(key, state);
   void (async () => {
@@ -130,23 +163,16 @@ async function post(req: NextRequest) {
       brandChecks: data.engine?.brandVisibility ?? [],
       insights: data.brandInsights ?? null,
       skipRivals: !isAdmin(user.email),
+      aiMode: isAdmin(user.email),
       apiKey,
     });
     if (!recommendVisibility) throw new Error('沒有拿到回答');
 
     // 存回 job／檢測紀錄：Markdown 版、重新整理、之後比較對手拿到的才會是這次的結果
-    if (live) {
-      updateAuditJob(jobId, { recommendVisibility });
-    } else if (history) {
-      await saveAuditHistory({
-        id: jobId,
-        email: user.email,
-        kind: history.item.kind,
-        url: history.item.url,
-        createdAt: Date.parse(history.item.createdAt),
-        data: { ...(history.data as object), recommendVisibility },
-      });
-    }
+    // 存之前重讀：15 題最久要跑快一小時，記憶體裡的 job 可能已經清掉（要改存進檢測紀錄），別的步驟也可能存過東西
+    const cur = await loadOwnReport(req, jobId);
+    if (typeof cur === 'string') throw new Error(`存檔失敗：${cur}`);
+    await cur.save({ recommendVisibility });
     state.rv = recommendVisibility;
   })()
     .catch((e) => {

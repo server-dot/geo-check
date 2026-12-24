@@ -29,6 +29,7 @@ export const ENGINE_COLORS: Record<string, string> = {
   ChatGPT: "#1baf7a",
   "Google AI 摘要": "#6250d6",
   Gemini: "#d9622b",
+  "Google AI 模式": "#b8336a",
 };
 const FALLBACK = ["#2a78d6", "#1baf7a", "#6250d6", "#d9622b"];
 export const engineColor = (e: string, i: number) => ENGINE_COLORS[e] ?? FALLBACK[i % FALLBACK.length];

@@ -77,6 +77,31 @@ export function splitByBrand(text: string, m: BrandMatcher): BrandSegment[] {
 
 // 網域比對用的英文叫法：整段英文連在一起（「ZoomIn Digital」→ zoomindigital、「Summer's Eve」→ summerseve），不拆成 digital。比的時候網域要先拿掉「-」
 export function formSlugs(forms: string[]): string[] {
-  const latin = forms.map((f) => f.trim().toLowerCase()).filter((f) => /^[\x00-\x7f]+$/.test(f));
+  // 重音字母、彎的撇號先換成一般寫法（RÈXOS → rexos、BHK’s → bhks），不然整個叫法會被當成不是英文
+  const latin = forms.map((f) => f.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[’‘`]/g, "'").trim().toLowerCase()).filter((f) => /^[\x00-\x7f]+$/.test(f));
   return [...new Set(latin.map((f) => f.replace(/[^a-z0-9]/g, '')))].filter((s) => s.length >= 3);
 }
+
+// ── 後端判斷「這段文字有沒有講到這家」共用（定位分數、商品比價、作戰清單）──
+// 撇號、& 兩邊寫法不一（Summer's／Summer’s、Herb & Health／Herb Health），比之前先拿掉
+const ease = (s: string) => s.replace(/['’‘`&＆]/g, '');
+// 最後一次提到的位置，沒提到回 -1
+export function lastMention(text: string, forms: string[]): number {
+  let pos = 0;
+  let last = -1;
+  for (const s of splitByBrand(ease(text), brandMatcher([], forms.map(ease)))) {
+    if (s.who) last = pos;
+    pos += s.text.length;
+  }
+  return last;
+}
+export const mentionsBrand = (text: string, forms: string[]) => lastMention(text, forms) >= 0;
+
+// 名單上某一家的叫法；名單沒有這家（舊圖的名字、使用者自己填的對手）就只認全名
+export function formsIn(names: { name: string; forms?: string[] }[], name: string): string[] {
+  const c = compact(name);
+  const hit = names.find((n) => compact(n.name) === c) ?? names.find((n) => n.forms?.some((f) => compact(f) === c));
+  return [...new Set([name, ...(hit ? [hit.name, ...(hit.forms ?? [])] : [])])];
+}
+// 兩邊有任何一個叫法整個一樣＝同一家
+export const shareForm = (a: string[], b: string[]) => a.some((x) => b.some((y) => compact(x) === compact(y)));

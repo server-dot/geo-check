@@ -28,7 +28,7 @@ const PLANS = [
 ];
 
 const STEPS = [
-  { title: "你先跑一次健檢", body: "看 AI 推薦了誰、為什麼不是你，或看 Google 排名和網站健檢結果。", meta: "GEO 約 4 分鐘，SEO 約 1 分鐘" },
+  { title: "你先跑一次健檢", body: "看 AI 推薦了誰、為什麼不是你，或看 Google 排名和網站健檢結果。", meta: "GEO 約 7 分鐘，SEO 約 1 分鐘" },
   {
     title: "一起讀報告",
     body: "把報告裡的問題攤開來看，哪些改設定就能解決、哪些要補內容。",

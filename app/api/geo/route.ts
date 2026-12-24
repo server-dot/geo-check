@@ -302,7 +302,7 @@ async function post(req: NextRequest) {
     try {
       const home = await readHome(job.id, origin, engine);
       if (kind === 'seo') await runSeo(job.id, origin, startedAt);
-      else await runGeo(job.id, origin, home.engine, startedAt, home.identity, releaseSlot);
+      else await runGeo(job.id, origin, home.engine, startedAt, home.identity, isAdmin(user.email), releaseSlot);
     } catch (e) {
       await releaseAudit(user.email, kind).catch(() => {});
       updateAuditJob(job.id, { status: 'failed', error: e instanceof Error ? e.message : String(e), message: '健檢失敗' });
@@ -395,7 +395,7 @@ async function readHome(jobId: string, origin: string, engine: EngineResult) {
   }
 }
 
-async function runGeo(jobId: string, origin: string, engine: EngineResult, startedAt: number, identity: Awaited<ReturnType<typeof identifyBrand>>, onCrawled: () => void) {
+async function runGeo(jobId: string, origin: string, engine: EngineResult, startedAt: number, identity: Awaited<ReturnType<typeof identifyBrand>>, aiMode: boolean, onCrawled: () => void) {
   const vis = engine.visibility;
   const apiKey = process.env.OPENROUTER_API_KEY;
   const brandName = identity.displayName ?? '';
@@ -413,8 +413,8 @@ async function runGeo(jobId: string, origin: string, engine: EngineResult, start
   const ready = !!(recommendInput?.brandName && apiKey);
   // 評價題、品牌題跟爬蟲互不相依，先開跑；自己吞錯，不能讓它把整個健檢弄成 failed。
   // 候選題要等爬蟲：要讀服務／產品頁（11-11 aiqkangber.com 首頁只講 n8n，題目全擠在 n8n）
-  const reviewPromise = ready ? fetchReviewAnswers(recommendInput!.brandName, origin, identity.askName).catch(() => null) : Promise.resolve(null);
-  const brandPromise = brandName ? checkBrandVisibility(brandName, origin, identity.askName).catch(() => []) : Promise.resolve([]);
+  const reviewPromise = ready ? fetchReviewAnswers(recommendInput!.brandName, origin, identity.askName, aiMode).catch(() => null) : Promise.resolve(null);
+  const brandPromise = brandName ? checkBrandVisibility(brandName, origin, identity.askName, aiMode).catch(() => []) : Promise.resolve([]);
   const crawl = await crawlWithProgress(jobId, origin);
   onCrawled();
   updateAuditJob(jobId, { status: 'analyzing', message: '等 ChatGPT、Gemini、Perplexity、Google 回答…' });

@@ -5,7 +5,7 @@
 
 import { useEffect, useState } from "react";
 import { MAX_LINE_KEYWORDS, MAX_NAMED_RIVALS, estimateUsd, type LineCandidate, type LinePlan as BasePlan } from "@/lib/line-plan-types";
-import { AI_TEXT, aiStateOf, planEngines, cleanForumTitle, forumAdvice, pagePath, rankText, fallbackPageName, pageKind, samePage, cleanPageName, uniqueLabels, RIVAL_LEGEND, RIVAL_MARK_TEXT, rivalMatrix, topHref, type RivalMark, topSplit, topTitle, type PlanForumPost, type TopHit } from "@/lib/line-plan-view";
+import { AI_TEXT, aiStateOf, planEngines, cleanForumTitle, forumAdvice, planSelfForms, pagePath, rankText, fallbackPageName, pageKind, samePage, cleanPageName, uniqueLabels, RIVAL_LEGEND, RIVAL_MARK_TEXT, rivalMatrix, topHref, type RivalMark, topSplit, topTitle, type PlanForumPost, type TopHit } from "@/lib/line-plan-view";
 import { ForumBoard } from "./ForumTags";
 
 type Plan = BasePlan & { forumPosts?: PlanForumPost[] };
@@ -47,7 +47,7 @@ function TopHits({ top }: { top: TopHit[] }) {
 }
 
 function ForumAdviceList({ plan }: { plan: Plan }) {
-  const advice = forumAdvice(plan.forumPosts ?? [], plan.brand, [...new Set(plan.keywords.map((k) => k.line))]);
+  const advice = forumAdvice(plan.forumPosts ?? [], plan.brand, [...new Set(plan.keywords.map((k) => k.line))], planSelfForms(plan));
   if (!advice.length) return null;
   return (
     <div className="mb-5 rounded-xl bg-paper px-5 py-4">

@@ -1,6 +1,7 @@
-import { channelsOf, pickPrice, sameBrand, shopItems, type ChannelFact, type PriceFact } from './geo-rival-facts';
-import { askJson, parseJson, type RecommendInput, type RecommendVisibility } from './geo-recommend-visibility';
-import { applyStance, findStanceHits, pickStanceAxis, stanceIsFlat, type StanceAxis, type StanceStatus } from './geo-rival-stance';
+import { formsIn, mentionsBrand, selfForms, shareForm } from './brand-forms';
+import { channelsOf, pickPrice, shopItems, type ChannelFact, type PriceFact, type ShopItem } from './geo-rival-facts';
+import { askJson, brandForms, parseJson, type RecommendInput, type RecommendVisibility } from './geo-recommend-visibility';
+import { applyStance, findStanceHits, pickStanceAxis, stanceIsFlat, type FormsOf, type StanceAxis, type StanceStatus } from './geo-rival-stance';
 import { askCompare, type AiCompare } from './geo-compare';
 import { selfShortName } from './geo-brand-visibility';
 
@@ -62,24 +63,56 @@ const AXIS_MODEL = 'openai/gpt-4.1';
 
 const clean = (s: string) => s.replace(/\*\*|__|`/g, '').replace(/\[\d+\]/g, '').replace(/\s+/g, ' ');
 
-function keysOf(name: string): string[] {
-  return [...(name.match(/[一-鿿]{2,}/g) ?? []), ...(name.match(/[A-Za-z][A-Za-z0-9.&'-]{2,}/g) ?? [])].map((k) => k.toLowerCase());
+// 每家的叫法：讀報告裡 AI 判好的 forms；12-22 以前的報告沒有就現在判一次（約 US$0.01），不拆名字猜
+type RvNames = Pick<RecommendVisibility, 'brandName' | 'questions' | 'names' | 'aliases'>;
+async function formsFor(rv: RvNames, me: string, origin: string, apiKey: string): Promise<FormsOf> {
+  let names = rv.names.filter((n) => !n.isSelf);
+  if (names.length && !names.some((n) => n.forms)) {
+    const got = await brandForms(names, rv.questions.flatMap((q) => q.results.map((r) => r.answer ?? '')), apiKey).catch(() => new Map<string, string[]>());
+    names = names.map((n) => (got.has(n.name) ? { ...n, forms: got.get(n.name) } : n));
+  }
+  const mine = [...new Set([me, ...selfForms(rv.brandName, origin, rv.aliases)])];
+  return (b) => (b === me ? mine : formsIn(names, b));
 }
 
 // AI 在推薦題回答裡講這家的那幾行，給模型認清是哪一家（同名的很多）
-function describe(name: string, answers: string[], forms?: string[]): string {
-  const keys = forms ? forms.map((f) => f.toLowerCase()) : keysOf(name);
-  if (keys.length === 0) return '';
+function describe(answers: string[], forms: string[]): string {
   const out: string[] = [];
   for (const a of answers) {
     const lines = a.split('\n');
     lines.forEach((line, i) => {
-      if (!keys.some((k) => line.toLowerCase().includes(k))) return;
+      if (!mentionsBrand(line, forms)) return;
       out.push(line);
       if (line.replace(/[#*\-\d.\s|]/g, '').length <= 30) out.push(lines[i + 1] ?? '', lines[i + 2] ?? '');
     });
   }
   return clean([...new Set(out.filter(Boolean))].join(' ')).trim().slice(0, 200);
+}
+
+// 賣場標題的寫法常跟 AI 回答裡不同（「HH Herb & Health」↔「HH Hreb & Health HH私密…」）：叫法一筆都對不上的那幾家，
+// 才把標題拿給 AI 認這家在標題裡怎麼寫；程式核對真的出現在標題裡。都對得上就不問
+export async function titleForms(brands: { name: string; items: ShopItem[]; forms: string[] }[], topic: string, apiKey: string): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>();
+  const lost = brands.filter((b) => b.items.length > 0 && !b.items.some((it) => mentionsBrand(it.title, b.forms)));
+  if (lost.length === 0) return out;
+  const titles = (b: (typeof lost)[number]) => [...new Set(b.items.map((it) => it.title))].slice(0, 15);
+  const prompt = `下面每一家品牌（賣${topic}）後面是購物搜尋「品牌＋商品」找到的商品標題。有些是它的商品，有些是別家的。請找出這個品牌在標題裡的寫法。
+
+${lost.map((b) => `【${b.name}】\n${titles(b).map((t) => `- ${t}`).join('\n')}`).join('\n\n')}
+
+規則：
+- 只列確定是這個品牌的寫法，從標題照抄；拼錯字、縮寫也算。
+- 只抄品牌名，不要帶商品名、類別、容量、促銷字。
+- 標題都是別家的商品就給空陣列。每一家都要回答。
+
+只回傳 JSON：{"brands":[{"name":"照抄【】裡的名字","forms":["…"]}]}`;
+  const p = parseJson<{ brands?: { name?: unknown; forms?: unknown }[] }>(await askJson(prompt, apiKey, 700, AXIS_MODEL).catch(() => ''));
+  for (const b of lost) {
+    const got = (Array.isArray(p?.brands) ? p!.brands! : []).find((x) => x.name === b.name)?.forms;
+    const ok = (Array.isArray(got) ? got : []).filter((f): f is string => typeof f === 'string' && f.trim().length >= 2 && b.items.some((it) => it.title.includes(f.trim()))).map((f) => f.trim());
+    if (ok.length) out.set(b.name, [...new Set([...b.forms, ...ok])]);
+  }
+  return out;
 }
 
 interface Plan { peers: number[]; topic: string; product: string; words: string[]; skip: string[] }
@@ -112,24 +145,23 @@ product：比價的商品類別，8 字內（例如「私密清潔凝露」）�
 }
 
 export async function buildRivalMap(
-  rv: Pick<RecommendVisibility, 'brandName' | 'questions' | 'names'>,
+  rv: RvNames,
   input: Pick<RecommendInput, 'title' | 'description' | 'services'>,
   origin: string,
   apiKey: string,
   extra: { engine: string; answer: string }[] = [], // 另外問過的回答（AI 比較題），定位多一點原文可看
 ): Promise<RivalMap | null> {
   const answers = rv.questions.flatMap((q) => q.results.map((r) => r.answer ?? ''));
-  const all = rv.names
-    .filter((n) => !n.isSelf && n.kind !== 'channel')
-    .slice(0, 60)
-    .map((n) => ({ name: n.name, text: describe(n.name, answers, n.forms) }));
-  if (all.length < 3 || !process.env.SERPER_API_KEY) return null;
+  const rivals = rv.names.filter((n) => !n.isSelf && n.kind !== 'channel').slice(0, 60);
+  if (rivals.length < 3 || !process.env.SERPER_API_KEY) return null;
+  const me = rv.brandName.split(/[｜|]/)[0].trim().slice(0, 24);
+  const formsOf = await formsFor(rv, me, origin, apiKey);
+  const all = rivals.map((n) => ({ name: n.name, text: describe(answers, formsOf(n.name)) }));
 
   const self = [input.title, input.description, input.services?.slice(0, 600)].filter(Boolean).join('\n').slice(0, 900);
   const plan = await makePlan(rv.brandName, self, all, apiKey);
   if (!plan) return null;
-  const me = rv.brandName.split(/[｜|]/)[0].trim().slice(0, 24);
-  const names = [me, ...plan.peers.map((i) => all[i].name).filter((n, i, l) => !sameBrand(n, me) && l.findIndex((x) => sameBrand(x, n)) === i)];
+  const names = [me, ...plan.peers.map((i) => all[i].name).filter((n, i, l) => !shareForm(formsOf(n), formsOf(me)) && l.findIndex((x) => shareForm(formsOf(x), formsOf(n))) === i)];
 
   // 全系列：「品牌＋類別」和「品牌＋主力商品」兩次購物搜尋合起來（同一筆只算一次）
   const shops = plan.product
@@ -141,7 +173,9 @@ export async function buildRivalMap(
       )
     : names.map(() => []);
 
-  const prices = names.map((n, i) => pickPrice(shops[i], n, [], plan.skip, (plan.topic || plan.product).slice(0, 2)));
+  const more = await titleForms(names.map((n, i) => ({ name: n, items: shops[i], forms: formsOf(n) })), plan.topic || plan.product, apiKey);
+  const shopForms = (n: string) => more.get(n) ?? formsOf(n);
+  const prices = names.map((n, i) => pickPrice(shops[i], n, shopForms(n), [], plan.skip, (plan.topic || plan.product).slice(0, 2)));
   const priced = prices.filter((p): p is PriceFact => !!p);
   const usePrice = !!prices[0] && priced.length >= 4;
   const logs = priced.map((p) => Math.log(p.per));
@@ -150,7 +184,7 @@ export async function buildRivalMap(
     p ? { v: hi > lo ? -1.8 + (3.6 * (Math.log(p.per) - lo)) / (hi - lo) : 0, label: `每 ${p.unit} 約 ${p.per} 元`, why: `${p.n} 件商品取中間值，例如 ${p.price.toLocaleString()} 元／${p.size}ml（${p.source}）` } : null;
 
   // 通路：購物搜尋實際看得到幾個
-  const channels = names.map((n, i) => channelsOf(shops[i], n));
+  const channels = names.map((n, i) => channelsOf(shops[i], shopForms(n)));
   const withCh = channels.filter((c): c is ChannelFact => !!c);
   const useChannel = usePrice && !!channels[0] && withCh.length >= 4;
   const cs = withCh.map((c) => c.n);
@@ -161,7 +195,7 @@ export async function buildRivalMap(
   const pricedNames = names.filter((_, i) => prices[i]);
   const texts = [...rv.questions.flatMap((q) => q.results.map((r) => ({ engine: r.engine, answer: r.answer ?? '' }))), ...extra];
   const topicName = plan.topic || plan.product;
-  const stanceAxis = usePrice ? await pickStanceAxis(topicName, pricedNames, texts, apiKey).catch(() => null) : null;
+  const stanceAxis = usePrice ? await pickStanceAxis(topicName, pricedNames, texts, formsOf, apiKey).catch(() => null) : null;
 
   const x: MapAxis = { low: '價位低', high: '價位高', kind: 'price' };
   const y: MapAxis = { low: '通路少', high: '通路多', kind: 'channel' };
@@ -181,13 +215,13 @@ export async function buildRivalMap(
     topic: plan.topic,
     peers: names.slice(1),
   };
-  const first = applyStance(map, await findStanceHits(map, texts, apiKey).catch(() => null));
+  const first = applyStance(map, await findStanceHits(map, texts, formsOf, apiKey).catch(() => null));
   // 12-09：AI 挑的軸算出來大家同分（分不開）→ 告訴它這條不行，再挑一次；第二次還是分不開就用第一次的
   if (!stanceAxis || !stanceIsFlat(first)) return first;
-  const again = await pickStanceAxis(topicName, pricedNames, texts, apiKey, [stanceAxis]).catch(() => null);
+  const again = await pickStanceAxis(topicName, pricedNames, texts, formsOf, apiKey, [stanceAxis]).catch(() => null);
   if (!again) return first;
   const base: RivalMap = { ...map, stanceAxis: again };
-  const second = applyStance(base, await findStanceHits(base, texts, apiKey).catch(() => null));
+  const second = applyStance(base, await findStanceHits(base, texts, formsOf, apiKey).catch(() => null));
   return second.y.kind === 'stance' && !stanceIsFlat(second) ? second : first;
 }
 
@@ -201,5 +235,6 @@ export async function askRivalCompare(rv: RecommendVisibility, rivalMap: RivalMa
   if (!aiCompare) return { rivalMap, aiCompare: null };
   // 比較題的回答也拿來重算定位分數（原文越多越準）
   const texts = [...rv.questions.flatMap((q) => q.results.map((x) => ({ engine: x.engine, answer: x.answer ?? '' }))), ...aiCompare.answers];
-  return { rivalMap: applyStance(rivalMap, await findStanceHits(rivalMap, texts, apiKey).catch(() => null)), aiCompare };
+  const formsOf = await formsFor(rv, rivalMap.stanceSelf ?? selfShortName(rv.brandName), origin, apiKey);
+  return { rivalMap: applyStance(rivalMap, await findStanceHits(rivalMap, texts, formsOf, apiKey).catch(() => null)), aiCompare };
 }

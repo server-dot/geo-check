@@ -1,3 +1,4 @@
+import { gunzipSync } from 'node:zlib';
 import { parse, HTMLElement as NHTMLElement } from 'node-html-parser';
 import { fetchPastChallenge } from './challenge-page';
 import { guardedFetch } from './geo-url-guard';
@@ -270,9 +271,15 @@ export function extractPageFacts(html: string, url: string, depth: number, statu
   };
 }
 
-export async function fetchSitemapUrls(origin: string, maxUrls = 500, maxFiles = 10): Promise<string[]> {
+// 91APP 這類平台的網站地圖是 .xml.gz；有些伺服器傳輸時已經解開，看檔頭決定要不要解
+async function readGzText(res: Response): Promise<string> {
+  const buf = Buffer.from(await res.arrayBuffer());
+  return buf[0] === 0x1f && buf[1] === 0x8b ? gunzipSync(buf, { maxOutputLength: 20_000_000 }).toString('utf8') : buf.toString('utf8');
+}
+
+export async function fetchSitemapUrls(origin: string, maxUrls = 500, maxFiles = 10, more: string[] = []): Promise<string[]> {
   const seen = new Set<string>();
-  const queue = [`${origin}/sitemap.xml`];
+  const queue = [...more, `${origin}/sitemap.xml`];
   const out = new Set<string>();
   let fetched = 0;
   while (queue.length && out.size < maxUrls && fetched < maxFiles) {
@@ -283,7 +290,7 @@ export async function fetchSitemapUrls(origin: string, maxUrls = 500, maxFiles =
     try {
       const res = await fetchWithTimeout(sm, 10000);
       if (!res.ok) continue;
-      const xml = await readTextCapped(res);
+      const xml = /\.gz($|\?)/i.test(sm) ? await readGzText(res) : await readTextCapped(res);
       const locs = [...xml.matchAll(/<loc>\s*([^<\s]+)\s*<\/loc>/gi)].map((m) => m[1]);
       const isIndex = /<sitemapindex/i.test(xml);
       for (const loc of locs) {

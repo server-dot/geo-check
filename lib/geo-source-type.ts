@@ -3,6 +3,8 @@
 // 媒體評論／社群論壇／其他。純網域規則，不花 API；名單以台灣常見站為主，
 // 漏掉的會落到「其他」，不會被錯分到對手。
 
+import { formSlugs, siteStem } from './brand-forms';
+
 export type SourceType = 'self' | 'competitor' | 'shop' | 'media' | 'social' | 'other';
 
 export const SOURCE_LABEL: Record<SourceType, string> = {
@@ -44,6 +46,7 @@ const endsWithAny = (host: string, list: string[]) => list.some((d) => host === 
 // 中文品牌名比不了網域，比不到就落到「其他」——寧可漏，不要把媒體錯標成對手。
 // 品牌名裡的通用英文字（HH Herb & Health 的 health）會對到 healthnews.com.tw 這種無關網站
 const GENERIC_WORDS = new Set([
+  'www', 'com', 'net', 'org', // 名字寫成網址的（AI.com.tw、www.kiehls.com.tw）會讓所有 .com.tw 都變成同業（12-22：中央社、google.com.tw 都中）
   'the', 'and', 'care', 'tw', 'taiwan', 'official', 'shop', 'store', 'beauty', 'health', 'herb', 'life', 'skin',
   'body', 'home', 'news', 'blog', 'online', 'mall', 'club', 'lab', 'labs', 'pro', 'plus', 'daily', 'love', 'dr',
   'intimate', 'organic', 'natural', 'clinic', 'group', 'world', 'best', 'top', 'new',
@@ -57,6 +60,24 @@ export function brandSlugs(names: string[]): string[] {
     }
   }
   return [...out];
+}
+
+// 這個網域是不是這家的（forms＝AI 判定的叫法）：網域有整段英文名，或網域就是名字裡的那個英文字（ajinomoto）才算；
+// 只碰到一個拆出來的通用字（wood、digital）不算，三個字母的要一模一樣（umu 會撞到 xiemumu）。
+// shop.muji.tw 要看 muji，不是 shop；網域的「-」先拿掉（summers-eve）
+export function hostIsBrand(host: string, name: string, forms: string[], skip: string[] = []): boolean {
+  const labels = [...new Set([host.split('.')[0], siteStem(host)])].map((x) => x.replace(/-/g, ''));
+  // 名字本身就是網址（AI.com.tw、www.kiehls.com.tw）：網域要整個一樣
+  const h = host.replace(/^www\./, '');
+  if (forms.map((f) => f.trim().toLowerCase().replace(/^www\./, '')).some((f) => /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(f) && (h === f || h.endsWith(`.${f}`)))) return true;
+  return formSlugs(forms).some((x) => !skip.includes(x) && labels.some((l) => (x.length >= 4 ? l.includes(x) : l === x))) || brandSlugs([name]).some((x) => !skip.includes(x) && labels.includes(x));
+}
+
+// 引用來源分類（作戰清單用）：有 AI 判定的叫法就照叫法認同業官網；舊報告沒有才照舊拆名字
+export function classifyCited(host: string, isSelf: boolean, rivals: { name: string; forms?: string[] }[]): SourceType {
+  if (!rivals.some((r) => r.forms)) return classifySource(host, isSelf, brandSlugs(rivals.map((r) => r.name)));
+  const t = classifySource(host, isSelf, []);
+  return t === 'other' && rivals.some((r) => hostIsBrand(host.toLowerCase().replace(/^www\./, ''), r.name, r.forms ?? [r.name])) ? 'competitor' : t;
 }
 
 export function classifySource(host: string, isSelf: boolean, competitorSlugs: string[]): SourceType {

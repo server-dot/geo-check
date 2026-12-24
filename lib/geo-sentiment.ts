@@ -1,5 +1,5 @@
 import { askJson, parseJson } from './geo-recommend-visibility';
-import { runVisibilityQueries, selfShortName, type VisibilityAnswer } from './geo-brand-visibility';
+import { askAiMode, runVisibilityQueries, selfShortName, type VisibilityAnswer } from './geo-brand-visibility';
 import { fetchGoogleAio } from './geo-google-aio';
 import { sameUrl, sourcesOfLine } from './geo-owned-sources';
 
@@ -248,11 +248,13 @@ export function reviewQueryFor(brandName: string, askName?: string): string {
   return `${askName || selfShortName(brandName)} 評價`;
 }
 
-export async function fetchReviewAnswers(brandName: string, origin: string, askName?: string): Promise<{ query: string; answers: VisibilityAnswer[] }> {
+export async function fetchReviewAnswers(brandName: string, origin: string, askName?: string, aiMode = false): Promise<{ query: string; answers: VisibilityAnswer[] }> {
   const query = reviewQueryFor(brandName, askName);
-  const [llm, google] = await Promise.all([
-    runVisibilityQueries(`${query}如何？有什麼優點跟缺點？請具體說明，並附上來源網址。`, origin, 1800).catch(() => null),
+  const ask = `${query}如何？有什麼優點跟缺點？請具體說明，並附上來源網址。`;
+  const [llm, google, mode] = await Promise.all([
+    runVisibilityQueries(ask, origin, 1800).catch(() => null),
     fetchGoogleAio(query, origin).catch(() => null),
+    aiMode ? askAiMode(ask, origin).catch(() => null) : null, // 公司帳號才問（12-23）
   ]);
-  return { query, answers: [...(llm ?? []), ...(google?.status === 'present' ? [google.answer] : [])] };
+  return { query, answers: [...(llm ?? []), ...(google?.status === 'present' ? [google.answer] : []), ...(mode ? [mode] : [])] };
 }

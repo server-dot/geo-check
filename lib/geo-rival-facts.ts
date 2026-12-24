@@ -1,3 +1,4 @@
+import { compact, formSlugs, mentionsBrand } from './brand-forms';
 import { paidFetch } from './paid-fetch';
 
 // ── 競爭對手分析的證據：購物搜尋的售價和通路（Serper），不問 AI ─────────
@@ -33,18 +34,6 @@ async function serper<T>(path: string, q: string): Promise<T | null> {
   }
 }
 
-const flat = (s: string) => s.toLowerCase().replace(/[\s'’.&·・-]/g, '');
-// 「VIGILL 婦潔」→ vigill、婦潔，標題有任何一個就算這家；太短太通用的不算
-export function brandTokens(name: string): string[] {
-  const zh = name.match(/[一-鿿]{2,}/g) ?? [];
-  const en = name.match(/[A-Za-z0-9][A-Za-z0-9.&'’-]*(?:\s+[A-Za-z][A-Za-z0-9.&'’-]*)*/g) ?? [];
-  return [...zh, ...en].map(flat).filter((t) => t.length >= 2 && !/^(the|official|taiwan|官方|品牌|公司|工作室|私密|保養|清潔|護理)$/.test(t));
-}
-const has = (title: string, tokens: string[]) => {
-  const t = flat(title);
-  return tokens.some((k) => (/^[a-z0-9]{2,3}$/.test(k) ? new RegExp(`(^|[^a-z0-9])${k}([^a-z0-9]|$)`, 'i').test(title) : t.includes(k)));
-};
-
 // 標題裡的容量；有兩個容量、組合、贈品、小包裝的不拿來算
 const BUNDLE = /組合|組$|入組|禮盒|套組|任選\s*\d|任\s*\d|買\s*\d|[+＋]|[xX×＊*]\s*\d|\d\s*(入|瓶|罐|支|件|盒)(?!裝?1)|[二兩三四五六]\s*(入|瓶|罐|件)|買.{0,4}送|加送|贈|送\s*\d|補充包|旅行|體驗|試用|小樣|隨身/;
 // 通路自己加在最前面的促銷字，不是商品名：「11/30前最高送900【VIGILL 婦潔】…」
@@ -60,12 +49,12 @@ export interface ShopItem { title: string; price: number; source: string }
 // 同類單品換算每 100ml（或 100g）。words＝這類商品標題會有的字；skip＝不同類的字
 // must：這類商品的主題字（私密）。施巴的私密護潔露不能拿 1000ml 身體潔膚露來比
 // words 給空陣列＝全系列（11-27 起定位圖看品牌整體價位，不挑單品）：各種商品都算，離中位數 3 倍內都留
-export function pickPrice(items: ShopItem[], name: string, words: string[], skip: string[], must = ''): PriceFact | null {
+// forms＝這家的叫法（AI 判定的），標題有任何一個才算這家的商品
+export function pickPrice(items: ShopItem[], name: string, forms: string[], words: string[], skip: string[], must = ''): PriceFact | null {
   const wide = words.length === 0;
-  const tokens = brandTokens(name);
   const ok = items.flatMap((it) => {
     const t = promo(it.title);
-    if (!has(t, tokens) || BUNDLE.test(t) || (!wide && !words.some((w) => t.includes(w))) || skip.some((w) => t.includes(w))) return [];
+    if (!mentionsBrand(t, forms) || BUNDLE.test(t) || (!wide && !words.some((w) => t.includes(w))) || skip.some((w) => t.includes(w))) return [];
     const z = sizeOf(t);
     if (!z || z.size < 50 || z.size > 1500 || !(it.price > 20)) return [];
     return [{ ...it, size: z.size, per: (it.price / z.size) * 100 }];
@@ -101,26 +90,18 @@ export async function shopItems(name: string, product: string): Promise<ShopItem
 
 // 這家的商品在哪些通路買得到（購物搜尋看得到的）
 export interface ChannelFact { n: number; names: string[] }
-export function channelsOf(items: ShopItem[], name: string): ChannelFact | null {
-  const tokens = brandTokens(name);
+export function channelsOf(items: ShopItem[], forms: string[]): ChannelFact | null {
   const names = new Map<string, number>();
   for (const it of items) {
-    if (!it.source || !has(it.title, tokens)) continue;
-    const c = channelName(it.source, tokens);
+    if (!it.source || !mentionsBrand(it.title, forms)) continue;
+    const c = channelName(it.source, forms);
     names.set(c, (names.get(c) ?? 0) + 1);
   }
   return names.size > 0 ? { n: names.size, names: [...names].sort((a, b) => b[1] - a[1]).map(([x]) => x) } : null;
 }
 const CHANNELS: [RegExp, string][] = [[/康是美|cosmed/i, '康是美'], [/屈臣氏|watsons/i, '屈臣氏'], [/寶雅|poya/i, '寶雅'], [/momo/i, 'momo'], [/pchome/i, 'PChome'], [/蝦皮|shopee/i, '蝦皮'], [/yahoo/i, 'Yahoo'], [/酷澎|coupang/i, '酷澎'], [/全聯|px/i, '全聯'], [/家樂福|carrefour/i, '家樂福'], [/博客來|books/i, '博客來'], [/東森|etmall/i, '東森購物'], [/樂天|rakuten/i, '樂天'], [/friday/i, 'friDay'], [/costco|好市多/i, '好市多'], [/cosme/i, '@cosme'], [/樂購|biggo/i, 'BigGo']];
-function channelName(source: string, tokens: string[]): string {
+function channelName(source: string, forms: string[]): string {
   const hit = CHANNELS.find(([re]) => re.test(source));
   if (hit) return hit[1];
-  return has(source, tokens) ? '自家官網' : source.replace(/\.(com|tw|net)(\.tw)?$/i, '').slice(0, 14);
-}
-
-// 同一家的不同寫法（「HH 草本新淨界」「HH Herb & Health」）：第一個英文字或任一段中文一樣
-export function sameBrand(a: string, b: string): boolean {
-  const first = (n: string) => (n.match(/[A-Za-z0-9]+/)?.[0] ?? '').toLowerCase();
-  const zh = (n: string) => (n.match(/[一-鿿]{2,}/g) ?? []).filter((t) => t.length >= 2 && !/^(私密保養|私密清潔|生技|生醫|工作室|科技|設計|公司|品牌)$/.test(t));
-  return (first(a).length >= 2 && first(a) === first(b)) || zh(a).some((x) => zh(b).includes(x));
+  return mentionsBrand(source, forms) || formSlugs(forms).includes(compact(source.replace(/\.(com|tw|net|co)(\.tw)?$/i, ''))) ? '自家官網' : source.replace(/\.(com|tw|net)(\.tw)?$/i, '').slice(0, 14);
 }

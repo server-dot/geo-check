@@ -102,7 +102,7 @@ async function post(req: NextRequest) {
       const merged = merge(rv0, rv2, repl);
       const notes = [...repl].filter(([, q]) => merged.questions.some((x) => x.question === q)).map(([i, q]) => `第 ${i + 1} 題「${rv0.questions[i].question}」換成「${q}」`);
       const rv = { ...merged, brandlessNotes: [...(rv0.brandlessNotes ?? []), ...notes] };
-      const tracker = await buildGeoTracker(rv, origin0, selfShortName(input.brandName), ctx?.pages ?? [], about0, apiKey, (x) => (st.step = x));
+      const tracker = await buildGeoTracker(rv, origin0, (input.displayName || selfShortName(input.brandName)), ctx?.pages ?? [], about0, apiKey, (x) => (st.step = x));
       await r.save({ recommendVisibility: rv, geoTracker: tracker });
       st.rv = rv;
       st.tracker = tracker;
@@ -129,7 +129,7 @@ async function post(req: NextRequest) {
       // 回答沒提到任何品牌的題：改成推薦問法，只重問這幾題（一題約 US$0.07）
       const fixed = await rewriteBrandlessQuestions(flagged, input, origin0, apiKey, (s) => (st.step = s));
       const rv = { ...fixed.rv, brandlessNotes: [...(rv0.brandlessNotes ?? []), ...fixed.notes] };
-      const tracker = await buildGeoTracker(rv, origin0, selfShortName(input.brandName), ctx?.pages ?? [], about0, apiKey, (s) => (st.step = s));
+      const tracker = await buildGeoTracker(rv, origin0, (input.displayName || selfShortName(input.brandName)), ctx?.pages ?? [], about0, apiKey, (s) => (st.step = s));
       await r.save({ recommendVisibility: rv, geoTracker: tracker });
       st.rv = rv;
       st.tracker = tracker;
@@ -145,7 +145,7 @@ async function post(req: NextRequest) {
   if (questions.length > MAX_PICKED_QUESTIONS_ADMIN) return NextResponse.json({ error: `一次最多 ${MAX_PICKED_QUESTIONS_ADMIN} 題` }, { status: 400 });
 
   const origin = ctx?.origin ?? new URL(data.url).origin;
-  const brand = selfShortName(input.brandName);
+  const brand = (input.displayName || selfShortName(input.brandName));
   const about = [input.title, input.description, input.preview?.slice(0, 300)].filter(Boolean).join('\n');
   const state: RunState = { step: '開始…' };
   running.set(k, state);

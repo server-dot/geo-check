@@ -41,6 +41,11 @@ function sign(data: string): string {
   return createHmac('sha256', secret()).update(data).digest('base64url');
 }
 
+// 其他要簽章的東西（AI 助理連接的網址）：前面加用途，簽出來的不會跟 session 通用
+export function signFor(purpose: string, data: string): string {
+  return sign(`${purpose}:${data}`);
+}
+
 export function encodeSession(user: SessionUser): string {
   const payload = b64url(JSON.stringify({ ...user, exp: Date.now() + SESSION_DAYS * 86400_000 }));
   return `${payload}.${sign(payload)}`;
@@ -127,7 +132,7 @@ export async function exchangeCode(code: string, req: NextRequest): Promise<Sess
   return (await exchangeCodeWithToken(code, req)).user;
 }
 
-export async function exchangeCodeWithToken(code: string, req: NextRequest): Promise<{ user: SessionUser; accessToken: string; scope: string }> {
+export async function exchangeCodeWithToken(code: string, req: NextRequest): Promise<{ user: SessionUser; accessToken: string; refreshToken: string; scope: string }> {
   const res = await fetch('https://oauth2.googleapis.com/token', {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -139,7 +144,7 @@ export async function exchangeCodeWithToken(code: string, req: NextRequest): Pro
       grant_type: 'authorization_code',
     }),
   });
-  const data = (await res.json()) as { id_token?: string; access_token?: string; scope?: string; error?: string; error_description?: string };
+  const data = (await res.json()) as { id_token?: string; access_token?: string; refresh_token?: string; scope?: string; error?: string; error_description?: string };
   if (!res.ok || !data.id_token) throw new Error(data.error_description ?? data.error ?? 'Google 登入失敗');
   const claims = JSON.parse(Buffer.from(data.id_token.split('.')[1], 'base64url').toString('utf8')) as {
     aud?: string;
@@ -152,5 +157,5 @@ export async function exchangeCodeWithToken(code: string, req: NextRequest): Pro
   if (claims.aud !== process.env.GOOGLE_CLIENT_ID) throw new Error('Google 登入驗證失敗（aud 不符）');
   if (claims.iss !== 'https://accounts.google.com' && claims.iss !== 'accounts.google.com') throw new Error('Google 登入驗證失敗（iss 不符）');
   if (!claims.email || !claims.email_verified) throw new Error('這個 Google 帳號的信箱還沒驗證');
-  return { user: { email: claims.email.toLowerCase(), name: claims.name ?? claims.email, picture: claims.picture }, accessToken: data.access_token ?? '', scope: data.scope ?? '' };
+  return { user: { email: claims.email.toLowerCase(), name: claims.name ?? claims.email, picture: claims.picture }, accessToken: data.access_token ?? '', refreshToken: data.refresh_token ?? '', scope: data.scope ?? '' };
 }

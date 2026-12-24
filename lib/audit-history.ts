@@ -130,3 +130,62 @@ export async function getAuditHistory(id: string, email: string): Promise<{ item
     return null;
   }
 }
+
+// ── 給 AI 助理連接用（lib/ai-link.ts）：沒有登入的人，權限由專屬網址決定 ──
+// 這兩支不看 canViewAllReports：擁有人是看得到全部報告的帳號時，客戶的連結也只能拿到「同一個人跑的、同一個網站」
+export interface OwnedReport { id: string; url: string; email: string; createdAt: string; data: unknown }
+type OwnedRow = { id: string; url: string; email: string; created_at: Date; data: unknown };
+const owned = (r: OwnedRow): OwnedReport => ({ id: r.id, url: r.url, email: r.email, createdAt: r.created_at.toISOString(), data: r.data });
+const siteOf = (u: string) => {
+  try {
+    return new URL(u).hostname.replace(/^www\./, '').toLowerCase();
+  } catch {
+    return '';
+  }
+};
+
+export async function readReportById(id: string): Promise<OwnedReport | null> {
+  if (!SAFE_ID.test(id)) return null;
+  const p = await pg();
+  if (p) {
+    const { rows } = await p.query<OwnedRow>('SELECT id, url, email, created_at, data FROM gc_audits WHERE id = $1', [id]);
+    return rows[0] ? owned(rows[0]) : null;
+  }
+  try {
+    return JSON.parse(await readFile(path.join(DIR, `${id}.json`), 'utf8')) as FileRecord;
+  } catch {
+    return null;
+  }
+}
+
+export async function listSiteReports(email: string, url: string, limit = 24): Promise<OwnedReport[]> {
+  const site = siteOf(url);
+  if (!site) return [];
+  const p = await pg();
+  if (p) {
+    // 先只拿網址挑出同網站的，再讀內容：一份報告好幾 MB
+    const { rows } = await p.query<{ id: string; url: string }>("SELECT id, url FROM gc_audits WHERE email = $1 AND kind = 'geo' ORDER BY created_at DESC", [email]);
+    const ids = rows.filter((r) => siteOf(r.url) === site).slice(0, limit).map((r) => r.id);
+    if (!ids.length) return [];
+    const got = await p.query<OwnedRow>('SELECT id, url, email, created_at, data FROM gc_audits WHERE id = ANY($1) ORDER BY created_at DESC', [ids]);
+    return got.rows.map(owned);
+  }
+  const names = await readdir(DIR).catch(() => [] as string[]);
+  const all = await Promise.all(names.map((n) => readFile(path.join(DIR, n), 'utf8').then((t) => JSON.parse(t) as FileRecord).catch(() => null)));
+  return all.filter((r): r is FileRecord => !!r && r.kind === 'geo' && r.email === email && siteOf(r.url) === site).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, limit);
+}
+
+// 打開每月自動更新的報告（lib/auto-ask.ts）。另存的舊月份不會有 autoAsk
+export async function listAutoReports(): Promise<{ id: string; auto: import('./auto-ask').AutoAsk }[]> {
+  const p = await pg();
+  if (p) {
+    const { rows } = await p.query<{ id: string; auto: import('./auto-ask').AutoAsk }>("SELECT id, data->'autoAsk' AS auto FROM gc_audits WHERE kind = 'geo' AND data->'autoAsk'->>'next' IS NOT NULL");
+    return rows;
+  }
+  const names = await readdir(DIR).catch(() => [] as string[]);
+  const all = await Promise.all(names.map((n) => readFile(path.join(DIR, n), 'utf8').then((t) => JSON.parse(t) as FileRecord).catch(() => null)));
+  return all.flatMap((r) => {
+    const auto = (r?.data as { autoAsk?: import('./auto-ask').AutoAsk | null } | undefined)?.autoAsk;
+    return r && auto?.next ? [{ id: r.id, auto }] : [];
+  });
+}

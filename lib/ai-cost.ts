@@ -17,6 +17,9 @@ export function withAiCost(feature: string, handler: (req: NextRequest) => Promi
   return (req: NextRequest) => tag.run({ feature, user: getSessionUser(req)?.email ?? '' }, () => handler(req));
 }
 
+// 沒有人按、伺服器自己跑的
+export const runWithAiCost = <T>(feature: string, user: string, fn: () => Promise<T>): Promise<T> => tag.run({ feature, user }, fn);
+
 // 同一個入口做兩種事時（問 AI／換一題）中途改名
 export function setAiFeature(feature: string): void {
   const t = tag.getStore();

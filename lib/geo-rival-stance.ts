@@ -1,5 +1,5 @@
 import { bare } from './geo-compare';
-import { brandTokens } from './geo-rival-facts';
+import { lastMention, mentionsBrand } from './brand-forms';
 import { askJson, parseJson } from './geo-recommend-visibility';
 import type { DimScore, RivalMap } from './geo-rival-map';
 
@@ -14,13 +14,13 @@ import type { DimScore, RivalMap } from './geo-rival-map';
 // 不加權：沒有依據說哪家 AI 比較準。
 
 // 這句在回答裡的哪一行、那一行在講哪一家
-function ownerOf(answer: string, quote: string, brands: string[]): string[] | null {
+function ownerOf(answer: string, quote: string, brands: string[], formsOf: FormsOf): string[] | null {
   const lines = answer.split('\n');
   const q = bare(quote);
   const at = lines.findIndex((l) => bare(l).includes(q));
   if (at < 0) return null;
   const line = lines[at];
-  const inLine = (t: string) => brands.filter((b) => mentions(t, b));
+  const inLine = (t: string) => brands.filter((b) => mentionsBrand(t, formsOf(b)));
   if (line.trim().startsWith('|')) {
     const cellsOf = (l: string) => l.trim().replace(/^\||\|$/g, '').split('|');
     const cells = cellsOf(line);
@@ -39,7 +39,7 @@ function ownerOf(answer: string, quote: string, brands: string[]): string[] | nu
   const own = inLine(before);
   if (own.length === 1) return own;
   if (own.length > 1) {
-    const last = own.map((b) => ({ b, i: Math.max(...brandTokens(b).map((k) => lower(before).lastIndexOf(k))) })).sort((x, y) => y.i - x.i)[0];
+    const last = own.map((b) => ({ b, i: lastMention(before, formsOf(b)) })).sort((x, y) => y.i - x.i)[0];
     return [last.b];
   }
   for (let i = at - 1; i >= 0 && i > at - 25; i--) {
@@ -55,26 +55,26 @@ export interface StanceAxis { low: string; high: string; features?: StanceFeatur
 export type StanceStatus = 'mixed' | 'one' | 'none';
 
 const ENGINE = (e: string) => (e.startsWith('ChatGPT') ? 'ChatGPT' : e.startsWith('Google') ? 'Google' : e.split(/[（(]/)[0].trim());
-const lower = (s: string) => s.toLowerCase().replace(/[\s'’.&·・-]/g, '');
-const mentions = (text: string, brand: string) => brandTokens(brand).some((k) => lower(text).includes(k));
+// 每家的叫法（AI 判定的）；名字 → 叫法
+export type FormsOf = (brand: string) => string[];
 const clean = (s: string) => s.replace(/\*\*|__|`|\[\d+\]/g, '').replace(/\s+/g, ' ').trim();
 
-function excerpt(answers: string[], brands: string[], limit: number): string {
+function excerpt(answers: string[], brands: string[], formsOf: FormsOf, limit: number): string {
   const out: string[] = [];
   for (const a of answers) {
     const lines = a.split('\n');
     lines.forEach((line, i) => {
-      if (brands.some((b) => mentions(line, b))) out.push(line, lines[i + 1] ?? '');
+      if (brands.some((b) => mentionsBrand(line, formsOf(b)))) out.push(line, lines[i + 1] ?? '');
     });
   }
   return [...new Set(out.map((l) => l.trim()).filter(Boolean))].join('\n').slice(0, limit);
 }
 
 // 從 AI 推薦題的原文挑一組定位軸，和偏 high 端的具體訴求清單
-export async function pickStanceAxis(topic: string, brands: string[], texts: { engine: string; answer: string }[], apiKey: string, avoid: StanceAxis[] = []): Promise<StanceAxis | null> {
+export async function pickStanceAxis(topic: string, brands: string[], texts: { engine: string; answer: string }[], formsOf: FormsOf, apiKey: string, avoid: StanceAxis[] = []): Promise<StanceAxis | null> {
   const byEngine = new Map<string, string[]>();
   for (const t of texts) if (t.answer) byEngine.set(ENGINE(t.engine), [...(byEngine.get(ENGINE(t.engine)) ?? []), t.answer]);
-  const sample = [...byEngine].map(([e, a]) => `【${e}】\n${excerpt(a, brands, 3000)}`).join('\n\n');
+  const sample = [...byEngine].map(([e, a]) => `【${e}】\n${excerpt(a, brands, formsOf, 3000)}`).join('\n\n');
   if (!sample.trim()) return null;
   const prompt = `下面是幾家 AI 描述「${topic}」品牌的原文。請做兩件事：
 1. 挑一組最能把這些品牌分成兩邊的「品牌整體定位」軸：原文裡要有一些品牌被描述成偏 low 端、一些偏 high 端，不能大部分品牌都在同一端（12-09 Relove 私密清潔挑了「日常溫和清潔 ↔ 進階私密保養」，9 家有 7 家 0 分，圖上擠成一排，這條軸沒有意義）。不能是價格、通路、知名度、評價好壞、規模；要是客人選品牌時在意的路線差異（例如：日常溫和清潔 ↔ 進階保養機能）。兩端各 2～6 個字，白話。
@@ -100,27 +100,27 @@ ${sample}
 export interface StanceHit { brand: string; tag: string; engine: string; quote: string }
 
 // 某一家在這些回答裡的段落：提到它的行＋下面兩行；表格欄標題有它就整張表都給（品牌在欄、不在列的表格）
-function excerptFor(answers: string[], brand: string, limit: number): string {
+function excerptFor(answers: string[], forms: string[], limit: number): string {
   const out: string[] = [];
   for (const a of answers) {
     const lines = a.split('\n');
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
-      if (line.trim().startsWith('|') && (i === 0 || !lines[i - 1].trim().startsWith('|')) && mentions(line, brand)) {
+      if (line.trim().startsWith('|') && (i === 0 || !lines[i - 1].trim().startsWith('|')) && mentionsBrand(line, forms)) {
         let j = i;
         while (j < lines.length && lines[j].trim().startsWith('|')) out.push(lines[j++]);
         i = j - 1;
         continue;
       }
-      if (mentions(line, brand)) out.push(line, lines[i + 1] ?? '', lines[i + 2] ?? '');
+      if (mentionsBrand(line, forms)) out.push(line, lines[i + 1] ?? '', lines[i + 2] ?? '');
     }
   }
   return [...new Set(out.map((l) => l.trim()).filter(Boolean))].join('\n').slice(0, limit);
 }
 
 // 這家 AI 的回答裡，這一個品牌「有」哪幾項（附原句，核對過）。11-27 七家塞同一題會漏（Relove 的紅柿、蔓越莓萃取沒算到），改成一家一題
-async function hitsFrom(engine: string, answers: string[], brand: string, brands: string[], feats: StanceFeature[], apiKey: string): Promise<StanceHit[]> {
-  const text = excerptFor(answers, brand, 6000);
+async function hitsFrom(engine: string, answers: string[], brand: string, brands: string[], feats: StanceFeature[], formsOf: FormsOf, apiKey: string): Promise<StanceHit[]> {
+  const text = excerptFor(answers, formsOf(brand), 6000);
   if (!text) return [];
   const prompt = `下面是 ${engine} 回答裡講到「${brand}」的原文（可能也提到別家）。請逐項判斷原文有沒有明確說「${brand}」有這一項，有的話照抄那句原文。
 
@@ -149,7 +149,7 @@ ${text}
     const quote = typeof r.quote === 'string' ? clean(r.quote) : '';
     if (!f || quote.length < 2 || out.some((o) => o.tag === f.tag)) continue;
     const src = answers.find((a) => bareish(a).includes(bareish(quote)));
-    const owner = src ? ownerOf(src, quote, brands) : null;
+    const owner = src ? ownerOf(src, quote, brands, formsOf) : null;
     const word = f.words.some((w) => quote.includes(w) && !negated(quote, w));
     if (!src || owner?.length !== 1 || owner[0] !== brand || !word) {
       if (process.env.RIVAL_DEBUG) console.log('HIT DROP', engine, brand, f.tag, quote.slice(0, 40), !!src, owner, word);
@@ -173,13 +173,13 @@ function negated(text: string, w: string): boolean {
 const bareish = (s: string) => s.replace(/[\s\p{P}\p{S}]/gu, '').toLowerCase();
 
 // 各家 AI 的回答 → 每家有哪幾項。花錢的步驟（每家 AI 一次 gpt-4.1），結果存進圖裡，畫面只用存好的
-export async function findStanceHits(map: RivalMap, texts: { engine: string; answer: string }[], apiKey: string): Promise<StanceHit[] | null> {
+export async function findStanceHits(map: RivalMap, texts: { engine: string; answer: string }[], formsOf: FormsOf, apiKey: string): Promise<StanceHit[] | null> {
   const feats = map.stanceAxis?.features;
   if (!feats?.length || !map.stanceSelf) return null;
   const names = [map.stanceSelf, ...(map.allPoints ?? map.points).map((p) => p.name)];
   const byEngine = new Map<string, string[]>();
   for (const t of texts) if (t.answer) byEngine.set(ENGINE(t.engine), [...(byEngine.get(ENGINE(t.engine)) ?? []), t.answer]);
-  return (await Promise.all([...byEngine].flatMap(([e, a]) => names.map((n) => hitsFrom(e, a, n, names, feats, apiKey))))).flat();
+  return (await Promise.all([...byEngine].flatMap(([e, a]) => names.map((n) => hitsFrom(e, a, n, names, feats, formsOf, apiKey))))).flat();
 }
 
 // 程式算分數，放上定位圖（縱軸換成定位）

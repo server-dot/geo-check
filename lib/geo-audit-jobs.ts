@@ -73,6 +73,9 @@ export interface AuditJob {
   qaSheet?: import('./qa-sheet-types').QaSheet | null; // QA 清單（12-07，公司內部用，見 lib/qa-sheet.ts）
   qaFound?: import('./qa-sheet-types').QaFound | null; // QA 清單第一步找到的候選題（給人勾）
   geoTracker?: import('./geo-tracker').GeoTracker | null; // GEO 進度表（12-08，公司內部用，見 lib/geo-tracker.ts）
+  autoAsk?: import('./auto-ask').AutoAsk | null; // 每月自動更新；null＝關閉
+  aiLink?: { nonce: string; createdAt: string } | null; // 給客戶的 AI 助理讀報告的專屬網址；null＝已關閉（見 lib/ai-link.ts）
+  clientReport?: import('./geo-client-report').ClientReportPlan | null; // 客戶報告（12-23，公司內部用，見 lib/geo-client-report.ts）
   // 這次健檢有 AI 步驟因為 OpenRouter 額度不足失敗（報告會缺幾塊），前端要標出來
   aiCreditShort?: boolean;
   error?: string;
@@ -118,7 +121,7 @@ export function updateAuditJob(id: string, patch: Partial<Omit<AuditJob, 'id' | 
   Object.assign(job, patch, { updatedAt: Date.now() });
   // 完成（或完成後改題重問）就存進檢測紀錄，重新整理、隔天回來都還看得到
   if (job.status === 'completed') {
-    saveAuditHistory({ id: job.id, email: job.email, kind: job.kind, url: job.url, createdAt: job.createdAt, data: { ...auditJobPayload(job), ...(job.linePlan ? { linePlan: job.linePlan } : {}), ...(job.seoReport ? { seoReport: job.seoReport } : {}), ...(job.qaSheet ? { qaSheet: job.qaSheet } : {}), ...(job.qaFound ? { qaFound: job.qaFound } : {}), ...(job.geoTracker ? { geoTracker: job.geoTracker } : {}) } }).catch(
+    saveAuditHistory({ id: job.id, email: job.email, kind: job.kind, url: job.url, createdAt: job.createdAt, data: { ...auditJobPayload(job), ...(job.linePlan ? { linePlan: job.linePlan } : {}), ...(job.seoReport ? { seoReport: job.seoReport } : {}), ...(job.qaSheet ? { qaSheet: job.qaSheet } : {}), ...(job.qaFound ? { qaFound: job.qaFound } : {}), ...(job.geoTracker ? { geoTracker: job.geoTracker } : {}), ...(job.clientReport ? { clientReport: job.clientReport } : {}), ...(job.aiLink ? { aiLink: job.aiLink } : {}), ...(job.autoAsk ? { autoAsk: job.autoAsk } : {}) } }).catch(
       (e) => console.error('[history] 存檢測紀錄失敗', id, e),
     );
   }

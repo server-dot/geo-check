@@ -61,7 +61,7 @@ export async function serper(q: string, key: string, page = 1, tbs = '') {
     signal: AbortSignal.timeout(15000),
   });
   if (!res.ok) throw new Error(`Serper ${res.status}`);
-  return (await res.json()) as { organic?: { title: string; link: string }[] };
+  return (await res.json()) as { organic?: { title: string; link: string; snippet?: string }[] };
 }
 
 // 1. 潛在客戶帶著的需求詞（「私密處 清潔」「n8n 自動化」）

@@ -3,7 +3,9 @@
 import type { LinePlan, PlanDirection } from './line-plan-types';
 import type { AuditJob } from './geo-audit-jobs';
 import { hostnameOf } from './geo-brand-visibility';
-import { brandSlugs, classifySource, type SourceType } from './geo-source-type';
+import { mentionsBrand } from './brand-forms';
+import { planSelfForms } from './line-plan-view';
+import { classifyCited, type SourceType } from './geo-source-type';
 
 
 const isPost = (u: string) => /\/(blog|posts?|articles?|news|column)\//i.test(u) && !/\/(blog)\/(posts|categories|tags)\/?$/i.test(u);
@@ -42,7 +44,7 @@ export function buildDirections(plan: LinePlan, report: Partial<AuditJob> = {}):
   }
 
   // 引用來源分類（只看這次關鍵字的回答）
-  const slugs = brandSlugs((a?.names ?? []).filter((n) => !n.isSelf && n.kind !== 'channel').map((n) => n.name));
+  const rivals = (a?.names ?? []).filter((n) => !n.isSelf && n.kind !== 'channel');
   const by: Record<SourceType, Map<string, number>> = { self: new Map(), competitor: new Map(), shop: new Map(), media: new Map(), social: new Map(), other: new Map() };
   let answers = 0, named = 0;
   for (const q of plan.analysis?.questions ?? [])
@@ -51,7 +53,7 @@ export function buildDirections(plan: LinePlan, report: Partial<AuditJob> = {}):
       if (r.namedSelf) named++;
       for (const c of r.citations) {
         const h = hostnameOf(c.url);
-        const m = by[classifySource(h, c.isSelf, slugs)];
+        const m = by[classifyCited(h, c.isSelf, rivals)];
         m.set(h, (m.get(h) ?? 0) + 1);
       }
     }
@@ -71,7 +73,7 @@ export function buildDirections(plan: LinePlan, report: Partial<AuditJob> = {}):
   // 3. 社群、論壇上沒有你的討論
   const social = plan.media.filter((m) => m.type !== '媒體文章');
   const socialSelf = social.filter((m) => m.mentions.split('、').includes(brand)).length;
-  const forumSelf = plan.forum.filter((f) => f.title.toLowerCase().includes(brand.toLowerCase())).length;
+  const forumSelf = plan.forum.filter((f) => mentionsBrand(f.title, planSelfForms(plan))).length;
   if ((social.length && socialSelf < (social.length - socialSelf) / 2) || (plan.forum.length >= 3 && forumSelf === 0))
     out.push({
       title: '請買過的客人分享心得',

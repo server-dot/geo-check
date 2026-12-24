@@ -1,5 +1,5 @@
 import type { LinePlan } from './line-plan-types';
-import { AI_TEXT, aiStateOf, planEngines, FORUM_KINDS, FORUM_SITES, cleanForumTitle, forumAdvice, forumKind, type ForumAdvice, pagePath, rankText, fallbackPageName, pageKind, samePage, cleanPageName, uniqueLabels, NO_DATA_NOTE, RIVAL_LEGEND, RIVAL_MARK_TEXT, rivalMatrix, type RivalMark, topHref, topSplit, topTitle, type PlanForumPost, type TopHit } from './line-plan-view';
+import { AI_TEXT, aiStateOf, planEngines, FORUM_KINDS, FORUM_SITES, cleanForumTitle, forumAdvice, planSelfForms, forumKind, type ForumAdvice, pagePath, rankText, fallbackPageName, pageKind, samePage, cleanPageName, uniqueLabels, NO_DATA_NOTE, RIVAL_LEGEND, RIVAL_MARK_TEXT, rivalMatrix, type RivalMark, topHref, topSplit, topTitle, type PlanForumPost, type TopHit } from './line-plan-view';
 
 // 作戰清單「下載報告（HTML）」：一個檔案就能打開，不用登入、不連我們的網站。
 // 12-02 小積木：用戶可以選報告版（HTML）或 Excel。報告版「多點圖、不要細節到太誇張」：
@@ -238,7 +238,7 @@ export function buildPlanHtml(plan: LinePlan, forum: PlanForumPost[], logos: For
           .join('')}</ul></div>`)
         .join('') + mediaCard, SEC_ICON.todos, '#1f7a4d');
 
-  const forumSec = section('forum', '網友在問什麼', '網友在 PTT、Dcard 等論壇問過、跟你產品有關的問題；點標題看原文', planForumHtml(forum, logos, forumAdvice(forum, plan.brand, [...new Set(kws.map((k) => k.line))])), SEC_ICON.forum, '#6550d2');
+  const forumSec = section('forum', '網友在問什麼', '網友在 PTT、Dcard 等論壇問過、跟你產品有關的問題；點標題看原文', planForumHtml(forum, logos, forumAdvice(forum, plan.brand, [...new Set(kws.map((k) => k.line))], planSelfForms(plan))), SEC_ICON.forum, '#6550d2');
 
   // ⑥ 跟對手網站比：你 vs 對手勾叉
   // 12-09 小積木：「完全看不懂在比啥，而且我不是一堆對手嗎」→ 一張表（判斷在 line-plan-view rivalMatrix，報告頁共用）

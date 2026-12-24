@@ -5,6 +5,7 @@ import { track } from "@/lib/ga";
 import { askRecommend, type QuestionCandidates } from "@/components/report/QuestionPicker";
 
 const OWN = "__own";
+const MORE = "__more";
 const box = "min-w-0 w-full rounded-lg border border-line bg-card px-3 py-2 text-[15px] text-ink disabled:opacity-50";
 
 // 只換一題（12-22）：其他題的回答不動、不重新花錢。
@@ -28,10 +29,29 @@ export function SwapQuestion<R>({
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const [more, setMore] = useState<string[]>(candidates.more ?? []);
+  const [loading, setLoading] = useState(false);
   const options = (list: string[]) => list.filter((q, i, a) => !asked.includes(q) && a.indexOf(q) === i);
-  const ai = options(candidates.ai);
+  const ai = options([...candidates.ai, ...more]);
   const keywords = options(candidates.keywords ?? []).filter((q) => !ai.includes(q));
   const next = pick === OWN ? draft.trim() : pick;
+
+  // 15 題全問過就沒有題可換：讓 AI 再出 10 題，不用自己想
+  async function loadMore() {
+    setErr("");
+    setPick("");
+    setLoading(true);
+    try {
+      const res = await fetch("/api/geo/recommend", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jobId }) });
+      const d = await res.json();
+      if (!res.ok) throw new Error(d.error ?? "出題失敗");
+      setMore(d.more);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "出題失敗");
+    } finally {
+      setLoading(false);
+    }
+  }
 
   async function submit() {
     if (!from || !next || busy) return;
@@ -63,16 +83,17 @@ export function SwapQuestion<R>({
       <div className="flex flex-col gap-2 md:flex-row md:items-center">
         <select value={from} onChange={(e) => setFrom(e.target.value)} disabled={busy} aria-label="換掉哪一題" className={box}>
           <option value="">換掉哪一題？</option>
-          {asked.map((q, i) => (
-            <option key={q} value={q}>{`${i + 1}. ${q}`}</option>
+          {asked.map((q) => (
+            <option key={q} value={q}>{q}</option>
           ))}
         </select>
         <span aria-hidden className="hidden shrink-0 text-ink3 md:inline">→</span>
-        <select value={pick} onChange={(e) => setPick(e.target.value)} disabled={busy} aria-label="換成哪一題" className={box}>
-          <option value="">換成哪一題？</option>
-          <option value={OWN}>自己寫…</option>
+        <select value={pick} onChange={(e) => (e.target.value === MORE ? loadMore() : setPick(e.target.value))} disabled={busy || loading} aria-label="換成哪一題" className={box}>
+          <option value="">{loading ? "AI 出題中…" : "換成哪一題？"}</option>
           {ai.length > 0 && <optgroup label="AI 產生的">{ai.map((q) => <option key={q} value={q}>{q}</option>)}</optgroup>}
           {keywords.length > 0 && <optgroup label="短關鍵字">{keywords.map((q) => <option key={q} value={q}>{q}</option>)}</optgroup>}
+          <option value={MORE}>AI 再出 10 題…</option>
+          <option value={OWN}>自己寫…</option>
         </select>
         <div className="flex shrink-0 items-center gap-3">
           <button type="button" onClick={submit} disabled={busy || !from || !next} className="whitespace-nowrap rounded-lg bg-ink px-4 py-2 text-[15px] font-semibold text-paper disabled:opacity-50">

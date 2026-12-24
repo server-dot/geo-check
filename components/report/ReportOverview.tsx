@@ -8,8 +8,8 @@
 import { knowsBrand, type BrandCheckLike, type ProfileLike } from "@/lib/geo-known-brand";
 import type { ReactNode } from "react";
 import { Icon, StatTile } from "./StatTile";
-import { formSlugs, siteStem } from "@/lib/brand-forms";
-import { brandSlugs, classifySource, SOURCE_LABEL, type SourceType } from "@/lib/geo-source-type";
+import { formSlugs } from "@/lib/brand-forms";
+import { brandSlugs, classifySource, hostIsBrand, SOURCE_LABEL, type SourceType } from "@/lib/geo-source-type";
 
 interface AnswerLike {
   engine: string;
@@ -762,11 +762,9 @@ export function buildCitedPages(rec: RecommendLike, table: BrandTable): CitedPag
     const label = host.split(".")[0];
     const t = title.toLowerCase();
     // 有 AI 判定的叫法：網域有整段英文名、網域就是名字裡的那個英文字（ajinomoto），或標題寫了它的叫法，才算這家；
-    // 只碰到一個拆出來的通用字（wood、digital）不算，三個字母的要網域一模一樣（umu 會撞到 xiemumu）——12-22 三十一號木工廠因此被當成 ONE1.WOOD 的官網
-    // shop.muji.tw 要看 muji，不是 shop
-    const labels = [...new Set([label, siteStem(host)])].map((x) => x.replace(/-/g, ""));
+    // 規則在 hostIsBrand——12-22 三十一號木工廠曾因拆字被當成 ONE1.WOOD 的官網
     const known = rivalRows.filter((r) => r.forms);
-    const byHost = known.find((r) => formSlugs(r.forms!).some((x) => !selfSlugs.includes(x) && labels.some((l) => (x.length >= 4 ? l.includes(x) : l === x))) || brandSlugs([r.name]).some((x) => !selfSlugs.includes(x) && labels.includes(x)));
+    const byHost = known.find((r) => hostIsBrand(host, r.name, r.forms!, selfSlugs));
     const byTitle = byHost ?? known.find((r) => r.forms!.some((f) => t.includes(f.toLowerCase())));
     if (byTitle) return byTitle.name;
     for (const r of rivalRows) {

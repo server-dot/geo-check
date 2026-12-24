@@ -33,18 +33,19 @@ export async function askPickedQuestions(args: {
   input: RecommendInput;
   origin: string;
   picked: PickedQuestion[];
-  pages: MatchPage[]; // 空陣列＝健檢超過 1 小時、爬到的頁面已清掉 → 邊問 AI 邊重爬
+  pages: MatchPage[]; // 空陣列＝健檢超過 1 小時、爬到的頁面已清掉 → 邊問 AI 邊重爬（12-23：沒重爬時「建議」框裡沒有建議）
   siteExternalLinks: string[];
   brandChecks: { engine: string; answer: string; citations: { url: string; title: string; isSelf: boolean }[]; wrongEntity?: string }[];
   insights: { sentiment: Sentiment | null; profile: BrandProfile | null } | null;
   apiKey: string;
   onStep?: (s: string) => void;
-  skipRivals?: boolean; // 私人帳號：競爭對手分析上鎖，不跑就不花錢
+  skipRivals?: boolean; // 私人帳號：競爭對手分析、要補什麼內容都上鎖，不跑就不花錢
+  aiMode?: boolean; // 多問 Google AI 模式
   rewriteBrandless?: boolean; // GEO 進度表：回答沒提到任何品牌的題，改成推薦問法重問
 }): Promise<RecommendVisibility | null> {
   const { input, origin, picked, brandChecks, insights, apiKey, onStep } = args;
   const [asked, site] = await Promise.all([
-    runRecommendVisibility(input, origin, picked, onStep).catch(() => null),
+    runRecommendVisibility(input, origin, picked, onStep, args.aiMode).catch(() => null),
     args.pages.length ? { pages: args.pages, links: args.siteExternalLinks } : sitePages(origin),
   ]);
   let rec = asked;

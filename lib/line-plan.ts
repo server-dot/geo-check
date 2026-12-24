@@ -6,6 +6,7 @@ import { askPickedQuestions } from './geo-recommend-ask';
 import { askJson, parseJson, type RecommendInput, type RecommendVisibility } from './geo-recommend-visibility';
 import { checkKeyword, type KeywordRank } from './seo-keyword-rank';
 import { forumPosts, pickQuestions, serper } from './geo-real-questions';
+import { formsIn, mentionsBrand, selfForms, shareForm } from './brand-forms';
 import { brandKeys, handleIsBrand } from './geo-owned-sources';
 import { classifySource } from './geo-source-type';
 import type { KeywordStatus, LineCandidate, LinePlan, LinePlanInput, MediaRow, PageRead, PageWord, PlanTodo, RivalRow, RivalSite, Tri } from './line-plan-types';
@@ -358,32 +359,67 @@ export function rivalRows(self: RivalRead, rivals: RivalRead[]): RivalRow[] {
 
 // 要比官網的對手：指定的一定比；其他從定位圖挑出的同業（AI 推過、同類型，不看被推幾次）補，沒有就用 Google 第一頁的同業
 const MAX_RIVAL_SITES = 8;
-async function findRivalSites(input: LinePlanInput, analysis: RecommendVisibility | null, ranks: (KeywordRank | null)[], domain: string, notes: string[]): Promise<RivalSite[]> {
+export interface SiteCandidate { url: string; host: string; title: string; snippet: string }
+// 哪一筆是這家的官網交給 AI 看。12-22 前用「標題有名字裡的字」「同網站出現兩次」挑，會挑到短網址頁（睿思智慧 → flow.page）、
+// 撞名的外國公司（ENSCON → es-conjapan.co.jp）。程式只核對編號真的在清單裡；AI 沒回答就當沒找到，不猜
+export async function pickOfficialSites(brands: { name: string; about: string; found: SiteCandidate[] }[], apiKey: string): Promise<(SiteCandidate | null)[]> {
+  const some = brands.filter((b) => b.found.length > 0);
+  if (some.length === 0) return brands.map(() => null);
+  let no = 0;
+  const flat: { brand: string; c: SiteCandidate }[] = [];
+  const list = some
+    .map((b) => `【${b.name}】${b.about ? `AI 這樣介紹它：${b.about}` : ''}\n${b.found.map((c) => (flat.push({ brand: b.name, c }), `(${++no}) ${c.url.slice(0, 90)}｜${c.title.slice(0, 70)}｜${c.snippet.slice(0, 80)}`)).join('\n')}`)
+    .join('\n\n');
+  const prompt = `下面每一家是台灣市場上被 AI 推薦過的品牌或業者，後面是 Google 搜尋「名字＋官網」的結果。請替每一家找出哪一筆在它自己的官方網站上。
+
+${list}
+
+規則：
+- 官網＝這家自己經營、用自己網域的網站。內頁也可以，只要網站是它的。
+- 不是官網：短網址頁、連結整理頁、徵才網、新聞、經銷商、賣場、百科、社群、說明文件站。
+- 名字像但做的是別的行業、別國的同名公司，不是它。
+- 有台灣站就選台灣站，不選其他國家的站。主網站和子網站（docs.、blog.、cookbook.）都有就選主網站。
+- 沒有一筆是、或看不出來，填 0。寧可填 0，不要猜。
+- 每一家都要回答。
+
+只回傳 JSON：{"sites":[{"brand":"照抄名字","why":"10 字內","no":編號或 0}]}`;
+  const p = parseJson<{ sites?: { brand?: unknown; no?: unknown }[] }>(await askJson(prompt, apiKey, 1500, 'openai/gpt-4.1').catch(() => ''));
+  const rows = Array.isArray(p?.sites) ? p!.sites! : [];
+  return brands.map((b) => {
+    const hit = flat[Number(rows.find((r) => r.brand === b.name)?.no) - 1];
+    return hit?.brand === b.name ? hit.c : null;
+  });
+}
+async function findRivalSites(input: LinePlanInput, analysis: RecommendVisibility | null, ranks: (KeywordRank | null)[], domain: string, apiKey: string, notes: string[]): Promise<RivalSite[]> {
   const out: RivalSite[] = input.rivals.map((r) => ({ ...r, from: '指定', readable: false }));
   const add = (r: RivalSite) => {
     const h = hostnameOf(r.url);
     if (out.length < MAX_RIVAL_SITES && h && !isSameSite(h, domain) && !out.some((o) => isSameSite(hostnameOf(o.url), h))) out.push(r);
   };
-  const isNamed = (n: string) => input.rivals.some((r) => n.toLowerCase().includes(r.name.toLowerCase()) || r.name.toLowerCase().includes(n.toLowerCase()));
+  const known = analysis?.names ?? [];
+  const isNamed = (n: string) => input.rivals.some((r) => shareForm(formsIn(known, n), formsIn(known, r.name)));
   const peers = [...(analysis?.rivalMap?.points ?? []).map((p) => p.name), ...(analysis?.rivalMap?.missing ?? [])].filter((n) => !isNamed(n));
   const key = process.env.SERPER_API_KEY;
   const missing: string[] = [];
-  if (key)
-    for (const n of peers) {
-      if (out.length >= MAX_RIVAL_SITES) break;
+  if (key && peers.length > 0) {
+    const answers = (analysis?.questions ?? []).flatMap((q) => q.results.flatMap((r) => (r.answer ?? '').split('\n')));
+    const brands = await pool(peers.slice(0, MAX_RIVAL_SITES + 4), 2, async (n) => {
       const d = await serper(`${n} 官網`, key).catch(() => null);
-      const words = n.toLowerCase().match(/[\u4e00-\u9fff]{2,}|[a-z0-9]{3,}/g) ?? [];
-      const hit = (d?.organic ?? []).find((o) => {
-        const h = hostnameOf(o.link);
-        return h && classifySource(h, false, []) === 'other' && new URL(o.link).pathname.split('/').filter(Boolean).length <= 1 && words.some((w) => o.title.toLowerCase().includes(w) || h.includes(w));
+      const found = (d?.organic ?? []).slice(0, 8).flatMap((o): SiteCandidate[] => {
+        const host = hostnameOf(o.link);
+        return host && classifySource(host, false, []) === 'other' ? [{ url: o.link, host, title: o.title ?? '', snippet: o.snippet ?? '' }] : [];
       });
-      // 官網常排在深層頁、標題又沒中文名（11-27 霓淨思：neogence.com.tw 兩筆都是 /en/… /fr/…）：前 6 筆裡同一個網站出現兩次以上也算
-      const hosts = (d?.organic ?? []).slice(0, 6).map((o) => hostnameOf(o.link)).filter((h): h is string => !!h && classifySource(h, false, []) === 'other');
-      const twice = hosts.find((h, i) => hosts.indexOf(h) !== i);
-      if (hit) add({ name: n, url: new URL(hit.link).origin, from: 'AI 推薦的同業', readable: false });
-      else if (twice) add({ name: n, url: `https://${twice}`, from: 'AI 推薦的同業', readable: false });
-      else missing.push(n);
-    }
+      const forms = formsIn(known, n);
+      const about = answers.find((l) => l.length > 30 && !l.trim().startsWith('|') && mentionsBrand(l, forms)) ?? '';
+      return { name: n, about: about.replace(/[*#`]|\[\d+\]/g, '').trim().slice(0, 120), found };
+    });
+    const sites = await pickOfficialSites(brands, apiKey);
+    brands.forEach((b, i) => {
+      const s = sites[i];
+      if (s) add({ name: b.name, url: new URL(s.url).origin, from: 'AI 推薦的同業', readable: false });
+      else missing.push(b.name);
+    });
+  }
   if (missing.length > 0) notes.push(`這些同業沒找到官網，只列在「AI推薦名單」：${missing.join('、')}`);
   if (peers.length === 0)
     for (const r of ranks)
@@ -503,7 +539,7 @@ export async function runLinePlan(origin: string, brand: string, input: LinePlan
   });
 
   onStep('讀對手的網頁…');
-  const rivalSites = await findRivalSites(input, analysis, ranks, domain, notes);
+  const rivalSites = await findRivalSites(input, analysis, ranks, domain, apiKey, notes);
   const rivalReads = await pool(rivalSites, 3, async (site): Promise<RivalRead> => {
     const rh = await getHtml(site.url, false);
     const rl = rh ? linksOf(rh, new URL(site.url).origin) : [];
@@ -524,7 +560,7 @@ export async function runLinePlan(origin: string, brand: string, input: LinePlan
 
   onStep('找媒體曝光…');
   const cited = (analysis?.questions ?? []).flatMap((q) => q.results.flatMap((r) => r.citations.map((c) => c.url)));
-  const media = await findMedia(brand, lineNames, rivalSites, domain, cited, notes);
+  const media = await findMedia(brand, lineNames, rivalSites, domain, cited, analysis, notes);
 
   onStep('找網友在問什麼…');
   const serperKey = process.env.SERPER_API_KEY;
@@ -611,7 +647,7 @@ export async function runLinePlan(origin: string, brand: string, input: LinePlan
   };
 }
 
-async function findMedia(brand: string, lines: string[], sites: RivalSite[], domain: string, cited: string[], notes: string[]): Promise<MediaRow[]> {
+async function findMedia(brand: string, lines: string[], sites: RivalSite[], domain: string, cited: string[], analysis: RecommendVisibility | null, notes: string[]): Promise<MediaRow[]> {
   const key = process.env.SERPER_API_KEY;
   if (!key) {
     notes.push('媒體搜尋沒有設定');
@@ -619,11 +655,11 @@ async function findMedia(brand: string, lines: string[], sites: RivalSite[], dom
   }
   const rows = new Map<string, MediaRow>();
   // 退而用網域當名字的對手不查（沒人會在標題寫網域）
-  const names = [{ n: brand }, ...sites.filter((r) => !/\.[a-z]{2,}$/i.test(r.name)).map((r) => ({ n: r.name }))];
-  const ownKeys = [brandKeys([brand], domain), ...sites.map((r) => brandKeys([r.name], hostnameOf(r.url)))];
+  const names = [{ n: brand, forms: [...new Set([brand, ...selfForms(brand, domain, analysis?.aliases)])] }, ...sites.filter((r) => !/\.[a-z]{2,}$/i.test(r.name)).map((r) => ({ n: r.name, forms: formsIn(analysis?.names ?? [], r.name) }))];
+  const ownKeys = [brandKeys([brand], domain), ...sites.map((r) => brandKeys(formsIn(analysis?.names ?? [], r.name), hostnameOf(r.url)))];
   const bad: string[] = [];
   const rivalHosts = sites.map((r) => hostnameOf(r.url));
-  for (const { n } of names)
+  for (const { n, forms } of names)
     for (const l of lines) {
       try {
         const d = await serper(`"${n}" ${l} 推薦`, key);
@@ -635,7 +671,7 @@ async function findMedia(brand: string, lines: string[], sites: RivalSite[], dom
           // 品牌自己的粉專、帳號不算曝光
           const handle = decodeURIComponent(new URL(o.link).pathname.split('/')[1] ?? '').toLowerCase().replace(/^@/, '');
           if (type === '社群論壇' && ownKeys.some((ks) => handleIsBrand(new URL(o.link), ks) || ks.some((k) => k.length >= 4 && handle.startsWith(k)))) continue;
-          if (!type || !o.title.toLowerCase().includes(n.toLowerCase())) continue;
+          if (!type || !mentionsBrand(o.title, forms)) continue;
           const k = o.link.split('?')[0];
           const prev = rows.get(k);
           if (prev) {
