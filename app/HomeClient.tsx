@@ -52,6 +52,7 @@ import { OverviewBoard } from "@/components/report/OverviewBoard";
 import { SwapQuestion } from "@/components/report/SwapQuestion";
 import { MAX_PICK, MAX_PICK_ADMIN, QuestionPicker, type QuestionCandidates } from "@/components/report/QuestionPicker";
 import { type BrandTable, BrandRankTable, buildBrandTable, buildCitedPages, ChannelList, CitationTable, CitedPagesSection, DashSection, OverviewKpis, QuestionTable, ReportNav, SentimentSection, ShareDonut, shortEngine } from "@/components/report/ReportOverview";
+import { AUDIT_WAIT_SEC, WaitBar } from "@/components/report/WaitBar";
 
 // 首頁 hero 下面的三格數字帶，掛載時跑一次 1100ms 的 ease-out-cubic count-up
 // （跟設計稿 dc-runtime 的 componentDidMount 那段動畫邏輯一致）。
@@ -1710,12 +1711,18 @@ export default function HomeClient({
 
   async function pollJob(jobId: string) {
     const started = Date.now();
+    let miss = 0; // 要等好幾分鐘，偶爾一次連不上不算失敗，連續 5 次才算
     while (true) {
-      if (Date.now() - started > 5 * 60 * 1000) throw new Error("健檢逾時，請稍後再試");
+      if (Date.now() - started > 20 * 60 * 1000) throw new Error("健檢逾時，請稍後再試");
       await new Promise((r) => setTimeout(r, 1500));
       if (activeJobId.current !== jobId) return; // 使用者已經另外開了新的一次檢測，這個結果不算數
-      const res = await fetch(`/api/geo/status?id=${jobId}`);
-      const d = (await res.json()) as StatusResponse;
+      const res = await fetch(`/api/geo/status?id=${jobId}`).catch(() => null);
+      const d = (await res?.json().catch(() => null)) as StatusResponse | null | undefined;
+      if (!res || !d) {
+        if (++miss >= 5) throw new Error("連線中斷，健檢還在跑，完成後可以在檢測紀錄打開");
+        continue;
+      }
+      miss = 0;
       if (!res.ok) throw new Error(d.error ?? "查詢進度失敗");
       if (activeJobId.current !== jobId) return;
       setStatus(d);
@@ -1977,7 +1984,7 @@ export default function HomeClient({
               </ul>
             </Section>
 
-            <Section k="02" eyebrow="HOW IT WORKS" title="三個步驟，健檢約 1 分鐘">
+            <Section k="02" eyebrow="HOW IT WORKS" title="三個步驟，GEO 健檢約 4 分鐘">
               {/* 小積木 2026-09-11 給的設計稿：長文字改成「圖示＋一句話」；間距數值是他用 tweaks 面板調出來的（靠左、圖示→編號 18px、左右 28px）。 */}
               <dl className="figs figs--steps mt-[30px] grid-cols-1 sm:grid-cols-3">
                 {HOME_STEPS.map((s) => (
@@ -2037,6 +2044,7 @@ export default function HomeClient({
                 )}
               </div>
               <p className="mt-2 text-sm text-ink2">{status ? status.message : kind === "seo" ? "正在連線你的網站…" : "正在檢查 AI 爬蟲存取權限、品牌能見度…"}</p>
+              {kind === "geo" ? <WaitBar expectSec={AUDIT_WAIT_SEC} className="mt-4" /> : (
               <div className="progress-track mt-4">
                 {status?.status === "crawling" && status.progress.cap > 0 ? (
                   <div
@@ -2049,7 +2057,8 @@ export default function HomeClient({
                   <div className="progress-fill progress-fill--indeterminate" />
                 )}
               </div>
-              <p className="mt-3 text-xs text-ink3">健檢通常需要 1 分鐘左右，關掉分頁不會保留結果，請稍候。</p>
+              )}
+              <p className="mt-3 text-[14px] text-ink3">{status ? "可以先關掉這頁，完成後到「檢測紀錄」打開。" : "正在連線，請先別關掉這頁。"}</p>
             </div>
           </div>
         )}

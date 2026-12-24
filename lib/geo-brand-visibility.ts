@@ -370,17 +370,17 @@ export async function runVisibilityQueries(
   query: string,
   origin: string,
   maxTokens = 500,
-  // 有給才問 ChatGPT、Gemini 網頁版（客人會打的原句，不加「請附上來源」那串）。只有推薦題用：網頁版要等 1～10 分鐘，
-  // 12-16 實測健檢、AI 比較也用的話要 6 分半，所以那些照舊走 API
-  webPrompt?: string,
+  // ChatGPT 網頁版用客人會打的原句問（不加「請附上來源」那串），沒給就用 query。
+  // 12-24 起健檢、評價、AI 比較也都先問網頁版（原本走 API，佔了一半花費）；要等幾分鐘，呼叫端要在背景跑
+  webPrompt = query,
 ): Promise<VisibilityAnswer[] | null> {
   const apiKey = process.env.OPENROUTER_API_KEY;
   if (!apiKey) return null;
   const domain = hostnameOf(origin);
   const results = await Promise.all(
     ENGINES.map(async (e) => {
-      const web = webPrompt ? WEB_TARGETS[e.engine.split('（')[0]] : undefined;
-      const got = web && (await askWeb(web, web.rawPrompt ? webPrompt! : query, domain));
+      const web = WEB_TARGETS[e.engine.split('（')[0]];
+      const got = web && (await askWeb(web, web.rawPrompt ? webPrompt : query, domain));
       return got ? { ...got, query } : runOne(e, query, domain, apiKey, maxTokens);
     }),
   );

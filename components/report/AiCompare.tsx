@@ -6,6 +6,7 @@ import type React from "react";
 import type { AiCompare } from "@/lib/geo-compare";
 import { trimLeadIn } from "@/lib/geo-compare-text";
 import type { RivalMapLike } from "./CompetitorCompare";
+import { COMPARE_WAIT_SEC, WaitBar } from "./WaitBar";
 
 const ASPECTS = ["價格", "成分配方", "適合誰", "優點", "缺點或限制"];
 const ENGINE = (e: string) => (e.startsWith("ChatGPT") ? "ChatGPT" : e.startsWith("Google") ? "Google" : e.split(/[（(]/)[0]);
@@ -105,7 +106,7 @@ function Cell({ list, map, brand }: { list: AiCompare["cells"]; map?: RivalMapLi
   );
 }
 
-// 還沒問過：按了才問（約 1 分鐘）
+// 還沒問過：按了才問。伺服器在背景問，每 4 秒看好了沒
 export function AskCompare({ jobId, onDone }: { jobId: string | null; onDone: (d: { aiCompare?: AiCompare; rivalMap?: RivalMapLike }) => void }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -115,8 +116,18 @@ export function AskCompare({ jobId, onDone }: { jobId: string | null; onDone: (d
     setErr("");
     try {
       const res = await fetch("/api/geo/rival-map", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jobId, compare: true }) });
-      const d = (await res.json()) as { aiCompare?: AiCompare; rivalMap?: RivalMapLike; error?: string };
-      if (!res.ok || !d.aiCompare) throw new Error(d.error || "問 AI 失敗，請稍後再試。");
+      type Got = { running?: boolean; aiCompare?: AiCompare; rivalMap?: RivalMapLike; error?: string };
+      let d = (await res.json()) as Got;
+      if (!res.ok) throw new Error(d.error || "問 AI 失敗，請稍後再試。");
+      for (let miss = 0; d.running; ) {
+        await new Promise((r) => setTimeout(r, 4000));
+        const g = await fetch(`/api/geo/rival-map?jobId=${encodeURIComponent(jobId!)}`).catch(() => null);
+        const got = (await g?.json().catch(() => null)) as Got | null | undefined;
+        if (got?.error) throw new Error(got.error);
+        if (got) [d, miss] = [got, 0];
+        else if (++miss >= 5) throw new Error("連線中斷，結果會存進報告，過幾分鐘重新整理就看得到");
+      }
+      if (!d.aiCompare) throw new Error("問 AI 失敗，請稍後再試。");
       onDone(d);
     } catch (e) {
       setErr(e instanceof Error ? e.message : "問 AI 失敗，請稍後再試。");
@@ -128,8 +139,9 @@ export function AskCompare({ jobId, onDone }: { jobId: string | null; onDone: (d
     <div className="rounded-[10px] border border-line bg-card p-5">
       <p className="text-[17px] font-bold text-ink">AI 怎麼比較你和對手</p>
       <button type="button" onClick={go} disabled={busy} className="mt-3 rounded-lg bg-ink px-4 py-2 text-[15px] font-semibold text-paper disabled:opacity-50">
-        {busy ? "正在問四家 AI，約 1～2 分鐘…" : "問四家 AI 比較"}
+        {busy ? "正在問四家 AI…" : "問四家 AI 比較"}
       </button>
+      {busy && <WaitBar expectSec={COMPARE_WAIT_SEC} className="mt-4 max-w-[560px]" />}
       {err && <p className="mt-2 text-[15px] text-fail">✗ {err}</p>}
     </div>
   );

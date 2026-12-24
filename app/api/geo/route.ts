@@ -290,17 +290,24 @@ async function post(req: NextRequest) {
   const job = createAuditJob(origin, kind, user.email);
   updateAuditJob(job.id, { status: 'crawling', message: '開始爬取網站…', engine });
 
+  // 名額只管爬蟲：爬完就讓出來，等 AI 網頁版回答的那幾分鐘不佔（12-24）
+  let held = true;
+  const releaseSlot = () => {
+    if (held) releaseAuditSlot();
+    held = false;
+  };
+
   // ── 背景執行（不 await，讓請求先回 jobId）──
   void (async () => {
     try {
       const home = await readHome(job.id, origin, engine);
       if (kind === 'seo') await runSeo(job.id, origin, startedAt);
-      else await runGeo(job.id, origin, home.engine, startedAt, home.identity);
+      else await runGeo(job.id, origin, home.engine, startedAt, home.identity, releaseSlot);
     } catch (e) {
       await releaseAudit(user.email, kind).catch(() => {});
       updateAuditJob(job.id, { status: 'failed', error: e instanceof Error ? e.message : String(e), message: '健檢失敗' });
     } finally {
-      releaseAuditSlot();
+      releaseSlot();
     }
   })();
 
@@ -388,7 +395,7 @@ async function readHome(jobId: string, origin: string, engine: EngineResult) {
   }
 }
 
-async function runGeo(jobId: string, origin: string, engine: EngineResult, startedAt: number, identity: Awaited<ReturnType<typeof identifyBrand>>) {
+async function runGeo(jobId: string, origin: string, engine: EngineResult, startedAt: number, identity: Awaited<ReturnType<typeof identifyBrand>>, onCrawled: () => void) {
   const vis = engine.visibility;
   const apiKey = process.env.OPENROUTER_API_KEY;
   const brandName = identity.displayName ?? '';
@@ -409,7 +416,8 @@ async function runGeo(jobId: string, origin: string, engine: EngineResult, start
   const reviewPromise = ready ? fetchReviewAnswers(recommendInput!.brandName, origin, identity.askName).catch(() => null) : Promise.resolve(null);
   const brandPromise = brandName ? checkBrandVisibility(brandName, origin, identity.askName).catch(() => []) : Promise.resolve([]);
   const crawl = await crawlWithProgress(jobId, origin);
-  updateAuditJob(jobId, { status: 'analyzing', message: '整理網友問過的問題、AI 對你的評價…' });
+  onCrawled();
+  updateAuditJob(jobId, { status: 'analyzing', message: '等 ChatGPT、Gemini、Perplexity、Google 回答…' });
   engine = { ...engine, brandVisibility: await brandPromise };
   const matchPages = crawl.pages
     .filter((p) => p.ok && !p.nonHtml)
@@ -425,6 +433,7 @@ async function runGeo(jobId: string, origin: string, engine: EngineResult, start
   let brandInsights: AuditJob['brandInsights'] = null;
   if (ready) {
     const review = await reviewPromise;
+    updateAuditJob(jobId, { message: '整理 AI 對你的評價…' });
     const selfName = selfShortName(recommendInput!.brandName);
     // 哪些來源是品牌自己的（官網、姊妹購物站、官網連出去的帳號、作者是品牌的文章）：
     // 品牌題的「引用你」用這份判斷；評價抽取也用它排除轉述自己文章的負評
