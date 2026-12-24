@@ -3,7 +3,7 @@
 import { BrandProfileView } from "@/components/report/BrandProfile";
 import { AiCompareView, AskCompare } from "@/components/report/AiCompare";
 import { SiteHealth } from "@/components/report/SiteHealth";
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { StepAuditIcon, StepInputIcon, StepReportIcon } from "@/components/marketing/StepIcons";
 import Link from "next/link";
@@ -1188,6 +1188,28 @@ function renderAnswerMarkdown(text: string, citations: { url: string }[], hl?: H
       flushPara();
       continue;
     }
+    // 小標題、條列各自一行，不然「###」「-」會跟前後文擠成一段（12-24）
+    const head = line.match(/^\s*#{1,6}\s+(.+)$/);
+    const item = head ? null : line.match(/^(\s*)(?:[-*•]|(\d+)[.、．])\s+(.+)$/);
+    if (head) {
+      flushPara();
+      blocks.push(
+        <p key={`h${blocks.length}`} className={`font-bold text-ink ${blocks.length > 0 ? "mt-4" : ""}`}>
+          {renderInlineMarkdown(head[1].replace(/\*\*/g, ""), citations, hl)}
+        </p>,
+      );
+      continue;
+    }
+    if (item) {
+      flushPara();
+      blocks.push(
+        <div key={`l${blocks.length}`} className="mt-1 flex gap-2" style={{ paddingLeft: Math.min(3, Math.floor(item[1].length / 2)) * 18 }}>
+          <span className="shrink-0" aria-hidden={!item[2]}>{item[2] ? `${item[2]}.` : "•"}</span>
+          <span className="min-w-0 break-words">{renderInlineMarkdown(item[3], citations, hl)}</span>
+        </div>,
+      );
+      continue;
+    }
     para.push(line);
   }
   flushTable();
@@ -1485,6 +1507,31 @@ function CompactAnswerCard({ result }: { result: VisibilityCardData }) {
   );
 }
 
+// 品牌評價某一條的出處：整則回答攤開，引文那一行黃底（12-24 小積木：「品牌評價不能看完整原文嗎」）
+type SourceAnswer = { engine: string; query?: string; answer: string; citations: { url: string }[] };
+const plainText = (t: string) => t.replace(/\[\d+\]/g, "").replace(/[\s*_`#>|[\]()]/g, "");
+function reviewSource(t: { quote: string; quoteEngine: string }, answers: SourceAnswer[]): React.ReactNode {
+  const q = plainText(t.quote);
+  if (q.length < 4) return null;
+  const a = answers.find((x) => shortEngine(x.engine) === t.quoteEngine && plainText(x.answer).includes(q));
+  if (!a) return null;
+  const lines = a.answer.split(/\r?\n/);
+  const at = lines.findIndex((l) => plainText(l).includes(q));
+  const part = (ls: string[]) => renderAnswerMarkdown(ls.join("\n"), a.citations);
+  return (
+    <div className="text-[15px] leading-[1.85] text-ink2">
+      {a.query && <p className="mb-3 text-[16px] font-bold text-ink">問：{a.query}</p>}
+      {at < 0 ? part(lines) : (
+        <>
+          {part(lines.slice(0, at))}
+          <div className="my-2 rounded border-l-4 border-lime bg-[var(--limeTint)] px-3 py-2 text-ink">{part([lines[at]])}</div>
+          {part(lines.slice(at + 1))}
+        </>
+      )}
+    </div>
+  );
+}
+
 // 首頁／報告側欄的檢測類型切換：GEO、SEO 是兩條獨立的檢測，每個 Google 帳號每天各免費一次。
 // 今天用過了不在這裡標，按「開始檢測」時才跳提示框（管理員／公司網域不受限）。
 function KindPicker({
@@ -1586,6 +1633,8 @@ export default function HomeClient({
   const [repick, setRepick] = useState(false);
   const [kind, setKind] = useState<AuditKind>("geo");
   const [reportPage, setReportPage] = useState("overview");
+  const [autoPdf, setAutoPdf] = useState(false); // 內部工具按「下載 PDF」→ 打開客戶報告就存檔
+  const clearAutoPdf = useCallback(() => setAutoPdf(false), []);
   const [me, setMe] = useState<MeResponse | null>(null);
   // 12-03 小積木：檢測紀錄只藏在頭像選單裡不好找 → 登入後首頁網址框下面直接列最近 3 份
   const [recent, setRecent] = useState<{ id: string; kind: AuditKind; url: string; finishedAt: string }[]>([]);
@@ -2253,7 +2302,17 @@ export default function HomeClient({
             {sentiment && (
               <div className="mt-12">
                 <DashSection id="sentiment" title="品牌評價" desc={`AI 回答中對 ${reportBrand || reportHost} 的正面與負面描述`}>
-                  <SentimentSection wrong={[...engine.brandVisibility, ...(sentiment.reviewAnswers ?? [])].flatMap((a) => (a.wrongEntity ? [{ engine: shortEngine(a.engine), who: a.wrongEntity }] : []))} themes={sentiment.themes} answerCount={sentiment.answerCount} reviewQuery={sentiment.reviewQuery} />
+                  <SentimentSection wrong={[...engine.brandVisibility, ...(sentiment.reviewAnswers ?? [])].flatMap((a) => (a.wrongEntity ? [{ engine: shortEngine(a.engine), who: a.wrongEntity }] : []))} themes={sentiment.themes} answerCount={sentiment.answerCount} reviewQuery={sentiment.reviewQuery} source={(t) => reviewSource(t, [...(sentiment.reviewAnswers ?? []), ...engine.brandVisibility, ...(recommend?.questions ?? []).flatMap((q) => q.results.map((r) => ({ ...r, query: r.query || q.question })))])} />
+                  {(sentiment.reviewAnswers?.length ?? 0) > 0 && (
+                    <>
+                      <h3 className="mt-8 mb-3 text-[18px] font-bold text-ink">直接問「{sentiment.reviewQuery ?? "品牌評價"}」的完整回答</h3>
+                      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
+                        {sentiment.reviewAnswers!.map((r) => (
+                          <CompactAnswerCard key={r.engine} result={{ ...r, advice: "" }} />
+                        ))}
+                      </div>
+                    </>
+                  )}
                 </DashSection>
               </div>
             )}
@@ -2375,13 +2434,13 @@ export default function HomeClient({
 
             {reportKind === "geo" && me?.admin && reportJobId && (
               <DashSection id="internal" title="內部工具" desc="只有公司帳號看得到">
-                <InternalTools onOpen={goPage} />
+                <InternalTools jobId={reportJobId} active={reportPage === "internal"} onOpen={(id) => { setAutoPdf(false); goPage(id); }} onPdf={() => { setAutoPdf(true); goPage("client-report"); }} onAsk={() => goPage("questions")} />
               </DashSection>
             )}
 
             {reportKind === "geo" && me?.admin && reportJobId && reportPage === "client-report" && (
               <DashSection id="client-report" title="客戶報告" right={<BackToTools onBack={() => goPage("internal")} />}>
-                <ClientReport key={reportJobId} jobId={reportJobId} onAsked={(r) => setRecommendOverride(r as RecommendVisibility)} rv={recommend as SlideInput["rv"] | null} brand={reportBrand || reportHost} origin={engine.origin} candidates={candidates} engine={engine} wcag={status?.wcag} />
+                <ClientReport key={reportJobId} jobId={reportJobId} autoPdf={autoPdf} onAutoPdf={clearAutoPdf} onAsked={(r) => setRecommendOverride(r as RecommendVisibility)} rv={recommend as SlideInput["rv"] | null} brand={reportBrand || reportHost} origin={engine.origin} candidates={candidates} engine={engine} wcag={status?.wcag} />
               </DashSection>
             )}
 

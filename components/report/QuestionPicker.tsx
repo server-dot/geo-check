@@ -23,9 +23,10 @@ export const MAX_PICK = 15;
 // 公司帳號（12-08）：自己寫可以一次貼多題（一行一題），最多 90 題，題目可以有品牌名；
 // 在背景跑（/api/geo/tracker），跑完同時產生 GEO 進度表
 export const MAX_PICK_ADMIN = 90;
-// 一題約多少（12-24）：12-23 xway 15 題實際錄音合計約 US$0.62（含補什麼內容、評價、對手定位），一題 0.04，取 0.05。
+// 一題約多少（12-24）：12-23 xway 15 題實際錄音合計約 US$0.62（含補什麼內容、評價、對手定位），一題 0.04；
+// 同一天加的七種原因實際帳單一題再加約 0.034、平台分類約 0.003，合計取 0.08。
 // 網頁版抓不到、退回 API 的題會貴到 0.15 左右。
-const ASK_USD = 0.05;
+export const ASK_USD = 0.08;
 
 // 伺服器在背景問，每 4 秒看好了沒；偶爾一次連不上不算失敗，連續 5 次才算
 export async function askRecommend<R>(jobId: string, body: { questions: string[]; replace?: string }): Promise<R> {

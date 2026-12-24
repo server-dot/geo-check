@@ -6,7 +6,7 @@
 // 看起來很準其實是雜訊——所以這裡的數字一律寫成「次數／總數」，不寫百分比。
 
 import { knowsBrand, type BrandCheckLike, type ProfileLike } from "@/lib/geo-known-brand";
-import type { ReactNode } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import { Icon, StatTile } from "./StatTile";
 import { formSlugs } from "@/lib/brand-forms";
 import { brandSlugs, classifySource, hostIsBrand, SOURCE_LABEL, type SourceType } from "@/lib/geo-source-type";
@@ -1050,7 +1050,9 @@ interface SentimentThemeLike {
   quoteEngine: string;
 }
 
-export function SentimentSection({ themes, answerCount, reviewQuery, wrong = [] }: { themes: SentimentThemeLike[]; answerCount: number; reviewQuery?: string; wrong?: { engine: string; who: string }[] }) {
+// source：引文出自哪一則回答，畫出整則原文（找不到出處回 null，就不放按鈕）
+export function SentimentSection({ themes, answerCount, reviewQuery, wrong = [], source }: { themes: SentimentThemeLike[]; answerCount: number; reviewQuery?: string; wrong?: { engine: string; who: string }[]; source?: (t: SentimentThemeLike) => ReactNode }) {
+  const [open, setOpen] = useState<string | null>(null);
   const pos = themes.filter((t) => t.polarity === "positive").length;
   const neg = themes.length - pos;
   return (
@@ -1064,7 +1066,6 @@ export function SentimentSection({ themes, answerCount, reviewQuery, wrong = [] 
         <PosNegBar pos={pos} neg={neg} />
         <p className="text-[14px] text-ink3">
           從 {answerCount} 段提到你的回答整理{reviewQuery ? `（含另外直接問各家 AI「${reviewQuery}」）` : ""}
-          {neg === 0 && themes.length > 0 ? "，這次 AI 沒有講到你的缺點" : ""}。每句引文的回答全文在下方「AI 回答紀錄」
         </p>
       </div>
       {wrong.length > 0 && (
@@ -1085,14 +1086,23 @@ export function SentimentSection({ themes, answerCount, reviewQuery, wrong = [] 
             </tr>
           </thead>
           <tbody>
-            {themes.map((t) => (
-              <tr key={t.theme} className="border-b border-line align-top last:border-0">
+            {themes.map((t) => {
+              const full = source?.(t);
+              return (
+              <Fragment key={t.theme}>
+              <tr className="border-b border-line align-top">
                 <td className="px-4 py-2.5">
                   <p className="font-medium text-ink">{t.theme}</p>
-                  {t.quote && (
+                  {t.quote.length >= 4 && (
                     <p className="mt-1 text-[14px] leading-relaxed text-ink3">
                       {t.quoteEngine}：「{t.quote}」
                     </p>
+                  )}
+                  {full && (
+                    <button type="button" aria-expanded={open === t.theme} onClick={() => setOpen(open === t.theme ? null : t.theme)} className={`mt-2 mb-1 inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-1.5 text-[14px] font-semibold ${open === t.theme ? "border-ink bg-ink text-paper" : "border-ink bg-card text-ink hover:bg-inset"}`}>
+                      {open === t.theme ? "收合原文" : "看完整原文"}
+                      <span aria-hidden="true">{open === t.theme ? "▲" : "▼"}</span>
+                    </button>
                   )}
                 </td>
                 <td className="px-3 py-2.5 text-[14px]">
@@ -1100,7 +1110,19 @@ export function SentimentSection({ themes, answerCount, reviewQuery, wrong = [] 
                 </td>
                 <td className="px-3 py-2.5 text-[14px] text-ink2">{t.engines.join("、")}</td>
               </tr>
-            ))}
+              {full && open === t.theme && (
+                <tr className="border-b border-line bg-paper">
+                  <td colSpan={3} className="px-6 py-5">
+                    {full}
+                    <button type="button" onClick={(e) => { const row = e.currentTarget.closest("tr")?.previousElementSibling; setOpen(null); requestAnimationFrame(() => row?.scrollIntoView({ block: "center" })); }} className="mt-4 inline-flex items-center gap-1.5 rounded-lg border border-ink bg-ink px-3.5 py-1.5 text-[14px] font-semibold text-paper">
+                      收合原文 <span aria-hidden="true">▲</span>
+                    </button>
+                  </td>
+                </tr>
+              )}
+              </Fragment>
+              );
+            })}
           </tbody>
         </table>
       )}

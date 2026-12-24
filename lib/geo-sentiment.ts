@@ -70,7 +70,7 @@ ${blocks}
 只回傳 JSON：{"themes":[{"theme":"…","polarity":"positive","evidence":[{"answer":0,"quote":"…"},{"answer":2,"quote":"…"}]}]}`;
 }
 
-const norm = (t: string) => t.replace(/[\s*_`#>|\[\]()]/g, '');
+const norm = (t: string) => t.replace(/\[\d+\]/g, '').replace(/[\s*_`#>|\[\]()]/g, '');
 
 // 模型抄原句時常把條列接成一大句，整句比對會被刷掉（11-23 aiqkangber：5 條負評全抓到、全因此消失）。
 // 整句對不上就留下原文裡找得到的最長一段，顯示的引文一定是原文。
@@ -89,15 +89,13 @@ export function verbatimPart(text: string, quote: string): string | null {
   return norm(best).length >= 8 ? best : null;
 }
 
-// 那一段所在的小節標題（原文，去掉 # 和編號）。引文只剩條列裡的一小段時，標題比殘句看得懂
-function headingOf(answer: string, part: string): string | null {
-  const lines = answer.split('\n');
-  const at = lines.findIndex((l) => norm(l).includes(norm(part)));
-  for (let i = at; i >= 0; i--) {
-    const m = lines[i].match(/^#{1,6}\s+(?:[\d一二三四五六七八九十]+[.、．]\s*)?(.+)$/);
-    if (m) return m[1].replace(/\*\*/g, '').trim();
-  }
-  return null;
+// 引文只剩一小段時，改放原文裡那一整行（去掉條列符號、粗體、引用編號），比殘句看得懂。
+// 12-24 以前是換成小節標題，結果出現引文只有「優點」兩個字
+function lineOf(answer: string, part: string): string | null {
+  const line = answer.split('\n').find((l) => norm(l).includes(norm(part)));
+  if (!line) return null;
+  const clean = line.replace(/\[\d+\]/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/^[\s#>*•-]+(?=\S)/, '').replace(/\*\*/g, '').trim();
+  return clean.length <= 140 ? clean : null;
 }
 
 export async function extractSentiment(
@@ -140,7 +138,7 @@ export async function extractSentiment(
       const q = texts[e.answer] ? verbatimPart(texts[e.answer], e.quote) : null;
       if (!q) continue;
       const whole = q === e.quote.trim();
-      const shown = whole ? q : headingOf(answers[e.answer].answer, q) ?? q;
+      const shown = whole ? q : lineOf(answers[e.answer].answer, q) ?? q;
       // 同一段有整句核對得到的，優先於只剩一小段的
       if (!ok.has(e.answer) || (whole && !exact.has(e.answer))) ok.set(e.answer, shown);
       if (whole) exact.add(e.answer);
@@ -199,9 +197,13 @@ async function checkNegatives(
   const items = neg.map(([t], k) => `[${k}] 說法：${t.theme}\n原文段落：\n${context(t)}`).join('\n\n---\n\n');
   const prompt = `下面每一條是從 AI 回答裡整理出來、說是「${brandName}」的負面評價。請逐條判斷：原文段落是不是真的在批評「${brandName}」本身（它的服務、作品、內容、價格、能力、口碑）？
 
-以下都算「不是」：
+算「是」：
+- AI 把它列在「缺點、風險、限制、注意事項」這類小節，而且講的是「${brandName}」的服務、價格、規模、案例或評價數量，例如公開評價太少、價格不低、一人工作室量能有限、費用另計
+- 這種缺點就算是從它的官網或接案頁看到的事實推出來的，也算「是」
+
+以下算「不是」：
 - 句子的主詞是別的東西：某個工具、某個平台、整個產業、別的品牌（例如「某某工具的建議不準確」）
-- AI 在轉述「${brandName}」自己寫的文章或測試結果（段落標了「${OWNED_TAG}」的要特別看：轉述文章裡講的事就算「不是」；AI 看了它的網站後，自己評論它哪裡不足，算「是」）
+- AI 在轉述「${brandName}」自己寫的文章或測試結果，例如它寫文章評測某個工具的缺點。「${OWNED_TAG}」只表示資料從哪裡看來的，不能單憑這個就判「不是」
 - 講的是名字很像的其他對象
 - 沒有根據的套話（「競爭激烈，需要不斷提升」）。有講出具體理由的風險或疑慮算「是」
 
@@ -211,7 +213,8 @@ ${items}
   const fallback = () => themes.filter((t) => t.polarity === 'positive' || !context(t).split('\n').some((l) => norm(l).includes(norm(t.quote)) && l.includes(OWNED_TAG)));
   let raw = '';
   try {
-    raw = await askJson(prompt, apiKey, 200);
+    // 12-24 改用 gpt-4.1：mini 看到「來源是品牌自己的」就全判不是，Q kangber 4 條缺點全被刪，畫面寫成「AI 沒有講到你的缺點」
+    raw = await askJson(prompt, apiKey, 200, 'openai/gpt-4.1');
   } catch {
     return fallback();
   }

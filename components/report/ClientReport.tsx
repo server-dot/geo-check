@@ -8,12 +8,12 @@ import { askRecommend } from "./QuestionPicker";
 import { buildSlides, type SlideInput } from "./ClientReportSlides";
 
 // 客戶報告（公司帳號）：一份可以直接拿去講的投影片。內容按一次「產生」存進報告，之後打開不用再花錢
-type Props = Omit<SlideInput, "rv" | "plan" | "logos" | "trend"> & { jobId: string; rv: SlideInput["rv"] | null; onAsked: (rv: SlideInput["rv"]) => void };
+type Props = Omit<SlideInput, "rv" | "plan" | "logos" | "trend"> & { jobId: string; rv: SlideInput["rv"] | null; onAsked: (rv: SlideInput["rv"]) => void; autoPdf?: boolean; onAutoPdf?: () => void };
 
 const W = 1280;
 const H = 720;
 
-export function ClientReport({ jobId, rv, onAsked, ...rest }: Props) {
+export function ClientReport({ jobId, rv, onAsked, autoPdf, onAutoPdf, ...rest }: Props) {
   const [trend, setTrend] = useState<Trend | null>(null);
   const [auto, setAuto] = useState<{ next: string; error?: string } | null>(null);
   const [again, setAgain] = useState(false);
@@ -151,6 +151,20 @@ export function ClientReport({ jobId, rv, onAsked, ...rest }: Props) {
     }
     setBusy("");
   }
+
+  // 從內部工具按「下載 PDF」進來：投影片畫好就存檔，只做一次
+  const savePdf = useRef(pdf);
+  useEffect(() => {
+    savePdf.current = pdf;
+  });
+  useEffect(() => {
+    if (!autoPdf || !count) return;
+    const t = setTimeout(() => {
+      onAutoPdf?.();
+      void savePdf.current();
+    }, 600);
+    return () => clearTimeout(t);
+  }, [autoPdf, count, onAutoPdf]);
 
   if (!loaded) return <p className="text-[15px] text-ink3">讀取中…</p>;
   if (!rv) return <p className="text-[15px] text-ink3">先在「推薦題表現」問 AI，才有資料可以做報告。</p>;

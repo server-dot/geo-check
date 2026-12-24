@@ -1,4 +1,8 @@
-import type { ReactNode } from "react";
+"use client";
+
+import { useEffect, useState, type ReactNode } from "react";
+import { MAX_LINE_KEYWORDS, estimateUsd } from "@/lib/line-plan-types";
+import { estimateFindUsd, estimateQaUsd } from "@/lib/qa-sheet-types";
 
 // 內部工具（公司帳號）：作戰清單、QA 清單、GEO 進度表、客戶報告收成目錄上一格，進來再選（12-23 小積木）
 // 第二版：滿版、說明寫清楚、每張放示意圖。示意圖照各工具真的畫面縮小畫，內容是範例不是客戶資料
@@ -90,26 +94,80 @@ export const INTERNAL_TOOLS: { id: string; title: string; desc: string; gets: st
 ];
 export const isInternalTool = (id: string) => INTERNAL_TOOLS.some((t) => t.id === id);
 
-export function InternalTools({ onOpen }: { onOpen: (id: string) => void }) {
+// 12-24 小積木：不要整張卡片一點就進去，要有明確的按鈕。沒做過＝「製作」（寫上估價，進去再按一次才開始），做過＝「查看」「下載」
+type State = { asked: boolean; made: Record<string, boolean> };
+const DOWNLOAD: Record<string, { label: string; url?: (id: string) => string }> = {
+  "client-report": { label: "下載 PDF" }, // 投影片要在畫面上畫出來才能存，進去後自動下載
+  "line-plan": { label: "下載報告", url: (id) => `/api/geo/line-plan/export?format=html&jobId=${id}` },
+  "qa-sheet": { label: "下載 Excel", url: (id) => `/api/geo/qa-sheet/export?jobId=${id}` },
+  "geo-tracker": { label: "下載 Excel", url: (id) => `/api/geo/tracker/export?jobId=${id}` },
+};
+// 按鈕上直接寫估價（12-24 小積木：「不能直接估嗎」）。QA 清單的費用看題數，用 20 題、4 個主題當例子
+const COST: Record<string, string> = {
+  "client-report": "約 US$0.05",
+  "line-plan": `${MAX_LINE_KEYWORDS} 個字約 US$${estimateUsd(MAX_LINE_KEYWORDS).toFixed(2)}`,
+  "qa-sheet": `20 題約 US$${(estimateFindUsd(4) + estimateQaUsd(20)).toFixed(2)}`,
+};
+const MAIN = "btn-lime px-5 py-2.5 text-[16px]";
+const SUB = "rounded-lg border border-ink bg-card px-5 py-2.5 text-[14.5px] font-semibold text-ink hover:bg-inset";
+
+export function InternalTools({ jobId, active, onOpen, onPdf, onAsk }: { jobId: string; active: boolean; onOpen: (id: string) => void; onPdf: () => void; onAsk: () => void }) {
+  const [state, setState] = useState<State | null>(null);
+  const [error, setError] = useState("");
+  // 每次回到這頁都重讀：剛做好的要換成「查看／下載」
+  useEffect(() => {
+    if (!active) return;
+    let stop = false;
+    fetch(`/api/geo/tools?jobId=${encodeURIComponent(jobId)}`)
+      .then((r) => r.json())
+      .then((j) => {
+        if (stop) return;
+        if (j.made) setState(j);
+        setError(j.error ?? "");
+      })
+      .catch(() => !stop && setError("讀取失敗，請重新整理"));
+    return () => {
+      stop = true;
+    };
+  }, [jobId, active]);
+
+  function buttons(id: string, title: string) {
+    if (!state) return <span className="py-2.5 text-[15px] text-ink3">{error ? "" : "讀取中…"}</span>;
+    const dl = DOWNLOAD[id];
+    if (state.made[id])
+      return (
+        <>
+          <button type="button" aria-label={`${title}：${dl.label}`} onClick={() => (dl.url ? (window.location.href = dl.url(encodeURIComponent(jobId))) : onPdf())} className={MAIN}>{dl.label}</button>
+          <button type="button" aria-label={`查看${title}`} onClick={() => onOpen(id)} className={SUB}>查看</button>
+        </>
+      );
+    // 這兩個靠「推薦題表現」的回答來做，還沒問就先帶過去；進度表問完會自動有
+    if (id === "geo-tracker" || (id === "client-report" && !state.asked)) return <button type="button" onClick={onAsk} className={SUB}>{state.asked ? "重問 AI 才會有" : "先去問 AI"}</button>;
+    return <button type="button" aria-label={`製作${title}，${COST[id]}`} onClick={() => onOpen(id)} className={MAIN}>製作（{COST[id]}）</button>;
+  }
+
   return (
-    <div className="grid grid-cols-2 gap-5">
-      {INTERNAL_TOOLS.map((t) => (
-        <button key={t.id} type="button" onClick={() => onOpen(t.id)} className="grid min-h-[350px] grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] overflow-hidden rounded-[10px] border border-line bg-card text-left transition hover:border-ink">
-          <span className="flex items-center bg-[var(--limeTint)] p-6" aria-hidden="true">{t.art}</span>
-          <span className="flex flex-col p-6">
-            <span className="block text-[22px] font-bold text-ink">{t.title}</span>
-            <span className="mt-2 block text-[16px] leading-relaxed text-ink2">{t.desc}</span>
-            <span className="mt-4 block space-y-1.5">
-              {t.gets.map((g) => <span key={g} className="flex gap-2 text-[15px] leading-snug text-ink"><span aria-hidden="true" className="text-goldInk">✓</span>{g}</span>)}
-            </span>
-            <span className="mt-auto block border-t border-line pt-3 text-[14px] leading-relaxed text-ink3">
-              <span className="block">什麼時候用：{t.when}</span>
-              <span className="block">要多久：{t.time}</span>
-            </span>
-          </span>
-        </button>
-      ))}
-    </div>
+    <>
+      {error && <p className="mb-3 text-[15px] font-bold text-fail">✗ {error}</p>}
+      <div className="grid grid-cols-2 gap-5">
+        {INTERNAL_TOOLS.map((t) => (
+          <div key={t.id} className="grid min-h-[350px] grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] overflow-hidden rounded-[10px] border border-line bg-card text-left">
+            <span className="flex items-center bg-[var(--limeTint)] p-6" aria-hidden="true">{t.art}</span>
+            <div className="flex flex-col p-6">
+              <h3 className="text-[22px] font-bold text-ink">{t.title}</h3>
+              <p className="mt-2 text-[16px] leading-relaxed text-ink2">{t.desc}</p>
+              <ul className="mt-4 space-y-1.5">
+                {t.gets.map((g) => <li key={g} className="flex gap-2 text-[15px] leading-snug text-ink"><span aria-hidden="true" className="text-goldInk">✓</span>{g}</li>)}
+              </ul>
+              <div className="mt-auto pt-4">
+                <p className="border-t border-line pt-3 text-[14px] leading-relaxed text-ink3">什麼時候用：{t.when}<br />要多久：{t.time}</p>
+                <div className="mt-3 flex min-h-[46px] flex-wrap items-center gap-3">{buttons(t.id, t.title)}</div>
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+    </>
   );
 }
 
