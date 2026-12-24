@@ -112,7 +112,7 @@ async function post(req: NextRequest) {
   running.set(key, state);
   void (async () => {
     if (from) {
-      const rv = await swapQuestion({ data, from, to: picked[0], input, origin, ctx, apiKey });
+      const rv = await swapQuestion({ data, from, to: picked[0], input, origin, ctx, apiKey, skipGaps: !isAdmin(user.email) });
       // 要等好幾分鐘，存之前重讀：這段時間別的步驟（作戰清單、進度表…）存的東西不能被蓋掉
       const cur = await loadOwnReport(req, jobId);
       if (typeof cur === 'string') throw new Error(`存檔失敗：${cur}`);

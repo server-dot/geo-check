@@ -24,6 +24,10 @@ export const MAX_PICK = 3;
 export const MAX_PICK_ADMIN = 60;
 
 // 伺服器在背景問，每 4 秒看好了沒；偶爾一次連不上不算失敗，連續 5 次才算
+// 一題約多少（12-24）：12-23 xway 15 題實際錄音合計約 US$0.62（含補什麼內容、評價、對手定位），一題 0.04，取 0.05。
+// 網頁版抓不到、退回 API 的題會貴到 0.15 左右。
+const ASK_USD = 0.05;
+
 export async function askRecommend<R>(jobId: string, body: { questions: string[]; replace?: string }): Promise<R> {
   const res = await fetch("/api/geo/recommend", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jobId, ...body }) });
   let data = await res.json();
@@ -216,7 +220,7 @@ export function QuestionPicker<R>({
 
       <div className="mt-6 flex flex-wrap items-center gap-3 border-t border-line pt-4">
         <button type="button" onClick={submit} disabled={busy || picked.length === 0} className="rounded-lg bg-ink px-5 py-2.5 text-[15px] font-semibold text-paper disabled:opacity-50">
-          {busy ? (admin ? step || "開始…" : "問 AI 中，約 5～10 分鐘，可以先關掉，晚點回來看…") : `問 AI（已勾 ${picked.length}/${max}）${admin ? `・約 US$${(picked.length * 0.12).toFixed(1)}` : ""}`}
+          {busy ? (admin ? step || "開始…" : "問 AI 中，約 5～10 分鐘，可以先關掉，晚點回來看…") : `問 AI（已勾 ${picked.length}/${max}）${admin ? `・約 US$${(picked.length * ASK_USD).toFixed(2)}` : ""}`}
         </button>
         {onCancel && (
           <button type="button" onClick={onCancel} disabled={busy} className="text-[15px] text-ink3">

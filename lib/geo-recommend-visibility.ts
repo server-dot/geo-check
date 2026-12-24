@@ -420,6 +420,10 @@ ${questions.map((q, i) => `[${i}] ${q}`).join('\n')}
 // 是客觀的，但 youtube.com、vocus.cc 這種平台網域看不出 AI 到底推了誰——
 // 回答正文裡寫的「AI 說人話」「雷蒙」才是客戶會記得的名字，這一步就是抓那個。
 // 主觀判斷，所以畫面上要保留回答原文讓人核對。
+// 12-24 小積木定案：AI 點名的都是品牌，都進排名；只有「平台」拿出來（出任務是品牌沒錯，但它是平台）。
+// 在這之前現成軟體、開店系統也被拿出來，戰國策、Cyberbiz、Zapier 都不在排名裡。
+const PLATFORM_DEF = `讓人在上面找別人的服務、買別家的東西、看別人內容的地方——接案媒合平台、人力銀行、網路商城（蝦皮、momo）、連鎖通路和百貨（屈臣氏、寶雅）、社群平台、論壇、媒體、部落格、評比網站；以及只是被引用意見的醫師、專家、網紅。`;
+
 function buildNamePrompt(answers: { engine: string; question: string; answer: string }[], brandName: string, domain: string, about: string): string {
   const blocks = answers
     .map((a, i) => `[${i}] 引擎：${a.engine}\n問題：${a.question}\n回答：\n${a.answer}`)
@@ -428,8 +432,8 @@ function buildNamePrompt(answers: { engine: string; question: string; answer: st
 ${about ? `\n${brandName} 的官網這樣介紹自己（用來判斷誰跟它是同一類）：\n${about}\n` : ''}
 三種類型：
 - "self"：就是 ${brandName}（${domain}）這個網站自己。中文名、英文名、日文名、簡稱、分店、它自己的商品系列都算（AI 常只寫簡稱或另一種語言的名字）。名字裡只是剛好有同樣的字（例如都有 Hair Salon）但是別家店，不算；它代理或販售的別家品牌，也不算。
-- "brand"：跟「${brandName}」賣同一類東西、提供同一類服務，客人會「選它而不選 ${brandName}」的對手。可能是品牌、商品的牌子、公司、工作室、診所、顧問、講師、課程、YouTube 頻道——但前提是它跟 ${brandName} 做的是同一件事。
-- "channel"：不是對手的其他對象。賣的東西型態不同也算 channel：${brandName} 是接案／客製服務、顧問、工作室時，賣現成軟體或系統的公司（ERP、客服系統、電商開店平台、SaaS）是客人可能另外買的工具，不是對手；反過來 ${brandName} 是賣現成軟體的，接案工作室也不是它的對手。例如：電商平台（蝦皮、momo、PChome）、連鎖通路或藥妝店（屈臣氏、康是美、寶雅）、百貨、評論或比價網站（@cosme、mybest）、媒體、論壇、社群平台、接案平台，以及被當成「可以去問」的醫師、專家、網紅（除非 ${brandName} 自己就是做這一行）。
+- "brand"：公司、工作室、店家、顧問、課程、商品的牌子、軟體或系統的牌子（開店系統、ERP、客服系統、排程工具都算）。
+- "channel"：只是平台或通路，不是品牌對手：${PLATFORM_DEF}
 
 規則：
 - 絕對不要抽：軟體／工具／技術名稱（n8n、OpenAI、Claude、Zapier 這類）、成分或原料名、泛稱（「線上課程平台」「藥妝店」「官方文件」）、文章標題。
@@ -437,7 +441,7 @@ ${about ? `\n${brandName} 的官網這樣介紹自己（用來判斷誰跟它是
 - 抽品牌，不是抽商品：回答寫「晨禾Morni 高纖燕麥飲EX」就抽「晨禾Morni」，商品名、系列名、型號、規格都不要帶。只有商品名、看不出是哪個品牌的才寫商品名。同一個品牌推了好幾款商品，只列一次。
 - 同一個對象的不同寫法（「屈臣氏 Watsons」「屈臣氏台灣（Watsons）Blog」）只算一個，用最短、最常見的那個名字。
 - 名字照回答裡的寫法，不要翻譯；同一回答重複出現只列一次。
-- 分不清時，看客人會不會「選它而不選 ${brandName}」：會就是 brand，不會就是 channel。要找人幫忙客製的客人，不會拿現成軟體跟接案者二選一。
+- 分不清時就是 brand。
 - 沒有具體點名就給空陣列。
 
 ${blocks}
@@ -587,6 +591,50 @@ ${part.map((x, i) => `(${i}) …${x.at}… ← ${x.brand}`).join('\n')}
   return new Map([...forms].map(([brand, list]) => [brand, list.filter((f) => !bad.has(`${brand}\n${f}`))]));
 }
 
+// 哪些是平台：整份名單合併好再分，一家只判一次。每則回答分開判時同一家會判成不同類（出任務 5 次平台、2 次品牌，
+// 程式又只採第一次的，結果排名第 1）。只叫 AI「挑出平台」會把自稱平台的工具（Buffer）挑走、漏掉出任務，
+// 所以每一家都要它說是哪一類。回傳平台的名字；失敗回 null，退回逐則判斷的多數決。
+const PLATFORM_TYPES = ['媒合', '求職', '賣場', '社群', '媒體', '專家'];
+export async function findPlatforms(names: string[], answers: string[], brandName: string, about: string, apiKey: string): Promise<Set<string> | null> {
+  // 只看名字會猜錯（出任務被猜成公司），附上回答裡講到它的那段；引用網址也留著，看得出是在哪個網站上
+  const said = (name: string) => {
+    const hit = answers.find((a) => a.includes(name));
+    const at = hit?.indexOf(name) ?? -1;
+    return hit ? hit.slice(Math.max(0, at - 30), at + name.length + 90).replace(/\s+/g, ' ') : '';
+  };
+  const BATCH = 60;
+  const starts: number[] = [];
+  for (let s = 0; s < names.length; s += BATCH) starts.push(s);
+  const parts = await Promise.all(
+    starts.map(async (start) => {
+      const part = names.slice(start, start + BATCH);
+      const prompt = `下面是 AI 回答推薦類問題時點名的對象，請逐一判斷它是哪一類。
+${about ? `\n這些問題是替「${brandName}」問的，它的官網這樣介紹自己：\n${about}\n` : ''}
+${part.map((n, i) => `(${i}) ${n}${said(n) ? `｜回答原文：…${said(n)}…` : ''}`).join('\n')}
+
+類別（只看它本身做什麼生意，不看名字裡有沒有「平台」兩個字）：
+- 公司：自己提供服務的公司、工作室、店家、診所、顧問、個人接案者、課程或補習班
+- 商品：實體商品的牌子
+- 軟體：軟體、系統、線上工具的牌子，包含 AI 工具、自動化工具、社群排程工具、ERP、客服系統、開店系統
+- 媒合：讓人在上面找接案者、找店家、找專家的平台（出任務 Tasker、PRO360、Upwork）。在平台上接案的那個人或工作室，本身是「公司」
+- 求職：人力銀行、求職和職涯網站
+- 賣場：賣很多家品牌的網路商城、連鎖通路、百貨
+- 社群：社群網站、論壇
+- 媒體：新聞、雜誌、部落格、評比網站、內容訂閱平台
+- 專家：問的是商品，回答引用他意見的醫師、學者、網紅。自己接案、開課、當顧問的人，填「公司」
+不認得的，從名字看比較像哪一類就填哪一類，看不出來填「公司」。
+
+每一個都要回，me 填「${brandName}」自己是哪一類。
+只回傳 JSON：{"me":"類別","rows":[{"id":編號,"type":"類別"}]}`;
+      const p = parseJson<{ me?: unknown; rows?: { id?: unknown; type?: unknown }[] }>(await askJson(prompt, apiKey, 2500, 'openai/gpt-4.1').catch(() => ''));
+      if (!Array.isArray(p?.rows) || p.rows.length < part.length) return null;
+      // 客戶自己就是平台或媒體時，同類的是對手，不拿掉
+      return p.rows.filter((r) => PLATFORM_TYPES.includes(String(r.type)) && r.type !== p.me).map((r) => part[Number(r.id)]).filter(Boolean);
+    }),
+  );
+  return parts.some((x) => x === null) ? null : new Set(parts.flatMap((x) => x!));
+}
+
 export async function extractRecommendedNames(
   answers: { engine: string; question: string; answer: string; citations: { url: string; isSelf: boolean }[] }[],
   brandName: string,
@@ -623,7 +671,7 @@ export async function extractRecommendedNames(
 
   // 先逐筆收集，count 用「出現在哪幾個回答」的集合大小算，不是出現次數累加——
   // 合併同義名稱時才不會把同一個回答裡的兩種寫法算成兩次。
-  type Entry = { name: string; norm: string; answers: Set<number>; engines: Set<string>; isSelf: boolean; kind: 'brand' | 'channel'; seen: Set<string> };
+  type Entry = { name: string; norm: string; answers: Set<number>; engines: Set<string>; isSelf: boolean; platformVotes: number; votes: number; seen: Set<string> };
   const entries: Entry[] = [];
   const byNorm = new Map<string, Entry>();
   // 題目裡本來就在問的東西（n8n、Pinecone…）不是「被推薦的人」，模型再怎麼交代
@@ -639,7 +687,7 @@ export async function extractRecommendedNames(
       // 新格式是 {name, type}；舊 prompt 回的是純字串，當成 brand
       const rawName = typeof n === 'string' ? n : typeof n?.name === 'string' ? n.name : null;
       if (rawName === null) continue;
-      const kind: 'brand' | 'channel' = typeof n === 'object' && n?.type === 'channel' ? 'channel' : 'brand';
+      const saysPlatform = typeof n === 'object' && n?.type === 'channel';
       // AI 讀了官網介紹和回答，判斷這個名字就是你（朗貳 ↔ Round2 Hair Salon 這種字面對不上的也認得出來）
       const aiSaysSelf = typeof n === 'object' && n?.type === 'self';
       let name = rawName.trim();
@@ -663,23 +711,25 @@ export async function extractRecommendedNames(
       if (isSelf && !compact(answers[idx].answer).includes(compact(name))) continue;
       let entry = byNorm.get(norm);
       if (!entry) {
-        entry = { name, norm, answers: new Set(), engines: new Set(), isSelf, kind, seen: new Set() };
+        entry = { name, norm, answers: new Set(), engines: new Set(), isSelf, platformVotes: 0, votes: 0, seen: new Set() };
         byNorm.set(norm, entry);
         entries.push(entry);
       }
       entry.answers.add(idx);
+      entry.votes++;
+      if (saysPlatform) entry.platformVotes++;
       entry.seen.add(name);
       entry.engines.add(engine);
       if (isSelf) entry.isSelf = true;
     }
   }
 
-  // 先照 AI 判斷的同一家合併（自家另外算，不跟對手混；品牌和通路也不混）
+  // 先照 AI 判斷的同一家合併（自家另外算，不跟對手混）
   const rep = await groupSameBrand(entries.filter((e) => !e.isSelf).map((e) => e.name), apiKey);
   const grouped: Entry[] = [];
   for (const e of entries) {
     const name = e.isSelf ? undefined : rep.get(e.name);
-    const host = name ? grouped.find((g) => !g.isSelf && g.kind === e.kind && rep.get(g.name) === name) : undefined;
+    const host = name ? grouped.find((g) => !g.isSelf && rep.get(g.name) === name) : undefined;
     if (!host) {
       grouped.push(name ? { ...e, name, norm: normalizeForMerge(name) } : e);
       continue;
@@ -687,6 +737,8 @@ export async function extractRecommendedNames(
     for (const i of e.answers) host.answers.add(i);
     for (const g of e.engines) host.engines.add(g);
     for (const s of e.seen) host.seen.add(s);
+    host.votes += e.votes;
+    host.platformVotes += e.platformVotes;
   }
 
   // 再照字面合併：短名優先當代表，長名的回答／引擎併進去
@@ -698,13 +750,20 @@ export async function extractRecommendedNames(
       for (const i of e.answers) host.answers.add(i);
       for (const g of e.engines) host.engines.add(g);
       for (const s of e.seen) host.seen.add(s);
+      host.votes += e.votes;
+      host.platformVotes += e.platformVotes;
       if (e.isSelf) host.isSelf = true;
     } else {
       merged.push(e);
     }
   }
 
-  const forms = await brandForms(merged.filter((e) => !e.isSelf).map((e) => ({ name: e.name, seen: [...e.seen] })), answers.map((a) => a.answer), apiKey);
+  const others = merged.filter((e) => !e.isSelf);
+  const [forms, platforms] = await Promise.all([
+    brandForms(others.map((e) => ({ name: e.name, seen: [...e.seen] })), answers.map((a) => a.answer), apiKey),
+    findPlatforms(others.map((e) => e.name), answers.map((a) => a.answer), brandName, about, apiKey),
+  ]);
+  const isPlatform = (e: Entry) => !e.isSelf && (platforms ? platforms.has(e.name) : e.platformVotes * 2 > e.votes);
   return merged
     .map((e) => ({
       ...(forms.has(e.name) ? { forms: forms.get(e.name) } : {}),
@@ -712,7 +771,7 @@ export async function extractRecommendedNames(
       count: e.answers.size,
       engines: [...e.engines],
       isSelf: e.isSelf,
-      kind: e.kind,
+      kind: isPlatform(e) ? ('channel' as const) : ('brand' as const),
       answers: [...e.answers].sort((a, b) => a - b),
     }))
     .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'zh-Hant'));

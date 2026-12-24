@@ -1,11 +1,12 @@
 import type { VisibilityAnswer } from './geo-brand-visibility';
 import { runRecommendVisibility, type PickedQuestion, type RecommendInput, type RecommendVisibility } from './geo-recommend-visibility';
+import { addReasons, profileIntros } from './geo-reasons';
 import { matchQuestionsToPages, type MatchPage } from './geo-content-match';
 import { detectOwnedSources, markOwnedQuestions } from './geo-owned-sources';
 import { extractSentiment, selfShortName, sentimentInputs, type SentimentResult } from './geo-sentiment';
 import { extractPositioning, topRivals } from './geo-positioning';
 import { buildRivalMap } from './geo-rival-map';
-import { fetchWithTimeout } from './geo-audit-crawler';
+import { crawlSite, fetchWithTimeout } from './geo-audit-crawler';
 import { hostnameOf, isSameSite } from './geo-brand-visibility';
 import { parse } from 'node-html-parser';
 import type { BrandProfile } from './geo-brand-profile';
@@ -18,11 +19,21 @@ import { rewriteBrandlessQuestions } from './geo-brandless';
 
 type Sentiment = SentimentResult & { reviewQuery?: string; reviewAnswers?: VisibilityAnswer[] };
 
+// 從檢測紀錄打開的報告，爬到的頁面早就清掉了（只留 1 小時）。重爬免費，趁等 AI 回答時跑；爬不到就讓這題顯示「判斷不出」
+export async function sitePages(origin: string): Promise<{ pages: MatchPage[]; links: string[] }> {
+  const crawl = await crawlSite(origin).catch(() => null);
+  const ok = (crawl?.pages ?? []).filter((p) => p.ok && !p.nonHtml);
+  return {
+    pages: ok.map((p) => ({ url: p.url, title: p.title, text: p.mainText })),
+    links: [...ok].sort((a, b) => Number(b.isHome) - Number(a.isHome)).flatMap((p) => p.externalLinks ?? []),
+  };
+}
+
 export async function askPickedQuestions(args: {
   input: RecommendInput;
   origin: string;
   picked: PickedQuestion[];
-  pages: MatchPage[]; // 從檢測紀錄打開的報告沒有爬到的頁面（只存在記憶體 1 小時）→ 空陣列，第 2 關就不判斷
+  pages: MatchPage[]; // 空陣列＝健檢超過 1 小時、爬到的頁面已清掉 → 邊問 AI 邊重爬
   siteExternalLinks: string[];
   brandChecks: { engine: string; answer: string; citations: { url: string; title: string; isSelf: boolean }[]; wrongEntity?: string }[];
   insights: { sentiment: Sentiment | null; profile: BrandProfile | null } | null;
@@ -31,8 +42,13 @@ export async function askPickedQuestions(args: {
   skipRivals?: boolean; // 私人帳號：競爭對手分析上鎖，不跑就不花錢
   rewriteBrandless?: boolean; // GEO 進度表：回答沒提到任何品牌的題，改成推薦問法重問
 }): Promise<RecommendVisibility | null> {
-  const { input, origin, picked, pages, siteExternalLinks, brandChecks, insights, apiKey, onStep } = args;
-  let rec = await runRecommendVisibility(input, origin, picked, onStep).catch(() => null);
+  const { input, origin, picked, brandChecks, insights, apiKey, onStep } = args;
+  const [asked, site] = await Promise.all([
+    runRecommendVisibility(input, origin, picked, onStep).catch(() => null),
+    args.pages.length ? { pages: args.pages, links: args.siteExternalLinks } : sitePages(origin),
+  ]);
+  let rec = asked;
+  const { pages, links: siteExternalLinks } = site;
   if (!rec) return null;
   if (args.rewriteBrandless) {
     const fixed = await rewriteBrandlessQuestions(rec, input, origin, apiKey, onStep).catch(() => null);
@@ -58,7 +74,7 @@ export async function askPickedQuestions(args: {
   const rivals = topRivals(rv.names);
   const all = rv.questions.flatMap((q) => q.results.map((r) => ({ engine: r.engine, answer: r.answer })));
   const [contentMatch, sentiment] = await Promise.all([
-    pages.length > 0 ? withCitedSelfPages(pages, rv.questions, origin).then((ps) => matchQuestionsToPages(rv.questions, ps, apiKey)).catch(() => null) : Promise.resolve(null),
+    pages.length > 0 ? withCitedSelfPages(pages, rv.questions, origin).then((ps) => matchQuestionsToPages(rv.questions, ps, apiKey)).then((m) => (m && !args.skipRivals ? addReasons({ matches: m, questions: rv.questions, names: rv.names, input, origin, intros: profileIntros(insights?.profile), apiKey }) : m)).catch(() => null) : Promise.resolve(null),
     // 評價：推薦題裡點名你的回答也有描述你，加進去重新歸納；失敗就沿用健檢時那份
     extractSentiment(rv.brandName, [...sentimentInputs(rv, brandChecks), ...rightReviews], apiKey, owned)
       .then((s) => (s ? { ...s, reviewQuery: insights?.sentiment?.reviewQuery, reviewAnswers: insights?.sentiment?.reviewAnswers } : insights?.sentiment ?? null))

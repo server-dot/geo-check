@@ -1,10 +1,10 @@
-import { crawlSite } from './geo-audit-crawler';
 import type { AuditJob } from './geo-audit-jobs';
 import type { VisibilityAnswer } from './geo-brand-visibility';
 import { merge } from './geo-brandless';
+import { addReasons, profileIntros } from './geo-reasons';
 import { matchQuestionsToPages, type MatchPage } from './geo-content-match';
 import { detectOwnedSources, markOwnedQuestions } from './geo-owned-sources';
-import { withCitedSelfPages } from './geo-recommend-ask';
+import { sitePages, withCitedSelfPages } from './geo-recommend-ask';
 import { groupSameBrand, recheckNamedSelf, runRecommendVisibility, type PickedQuestion, type RecommendedName, type RecommendInput, type RecommendVisibility } from './geo-recommend-visibility';
 import { extractSentiment, selfShortName, sentimentInputs, type SentimentResult } from './geo-sentiment';
 
@@ -14,16 +14,6 @@ import { extractSentiment, selfShortName, sentimentInputs, type SentimentResult 
 
 type Sentiment = SentimentResult & { reviewQuery?: string; reviewAnswers?: VisibilityAnswer[] };
 type Data = { url?: string; recommendVisibility?: AuditJob['recommendVisibility']; engine?: AuditJob['engine']; brandInsights?: AuditJob['brandInsights'] };
-
-// 從檢測紀錄打開的報告，爬到的頁面早就清掉了（只留 1 小時）。重爬免費，趁等 AI 回答時跑；爬不到就讓這題顯示「判斷不出」
-async function sitePages(origin: string): Promise<{ pages: MatchPage[]; links: string[] }> {
-  const crawl = await crawlSite(origin).catch(() => null);
-  const ok = (crawl?.pages ?? []).filter((p) => p.ok && !p.nonHtml);
-  return {
-    pages: ok.map((p) => ({ url: p.url, title: p.title, text: p.mainText })),
-    links: [...ok].sort((a, b) => Number(b.isHome) - Number(a.isHome)).flatMap((p) => p.externalLinks ?? []),
-  };
-}
 
 // 新題冒出來的名字，可能是原本名單裡某一家的另一種寫法（「104學習／104課程中心」↔「104學習」），不併會拆成兩列、次數變少。
 // 是不是同一家交給 AI 判斷；只把新的併進原本的，原本的名單彼此不動
@@ -55,6 +45,7 @@ export async function swapQuestion(args: {
   origin: string;
   ctx?: { pages: MatchPage[]; siteExternalLinks: string[] };
   apiKey: string;
+  skipGaps?: boolean; // 私人帳號看不到原因和建議，不跑
 }): Promise<RecommendVisibility> {
   const { from, to, input, origin, apiKey } = args;
   const data = recheckNamedSelf({ ...args.data, recommendVisibility: args.data.recommendVisibility ?? null });
@@ -99,7 +90,7 @@ export async function swapQuestion(args: {
   const usesSelf = [...rv0.questions[at].results, ...added.results].some((r) => r.namedSelf);
   const [match, sentiment] = await Promise.all([
     site.pages.length
-      ? withCitedSelfPages(site.pages, [added], origin).then((ps) => matchQuestionsToPages([added], ps, apiKey)).catch(() => null)
+      ? withCitedSelfPages(site.pages, [added], origin).then((ps) => matchQuestionsToPages([added], ps, apiKey)).then((m) => (m && !args.skipGaps ? addReasons({ matches: m, questions, names: rv.names, input, origin, intros: profileIntros(rv0.profile), apiKey }) : m)).catch(() => null)
       : Promise.resolve(null),
     usesSelf
       ? extractSentiment(rv.brandName, [...sentimentInputs(rv, brandChecks), ...reviewAnswers.filter((a) => !a.wrongEntity)], apiKey, owned)

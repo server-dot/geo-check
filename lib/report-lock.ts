@@ -11,7 +11,7 @@ type Lockable = { positioning?: unknown; rivalMap?: unknown; aiCompare?: unknown
 
 export function lockRecommend<T extends Lockable>(rv: T, email: string | undefined): T {
   if (email && isAdmin(email)) return rv;
-  const contentMatch = Array.isArray(rv.contentMatch) ? rv.contentMatch.map((m) => ({ ...(m as object), advice: '' })) : rv.contentMatch;
+  const contentMatch = Array.isArray(rv.contentMatch) ? rv.contentMatch.map((m) => ({ ...(m as object), advice: '', gaps: undefined, reasons: undefined })) : rv.contentMatch;
   return { ...rv, positioning: null, rivalMap: null, aiCompare: null, contentMatch };
 }
 

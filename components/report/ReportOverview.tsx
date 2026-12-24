@@ -127,6 +127,7 @@ export function buildBrandTable(rec: RecommendLike, selfName: string): BrandTabl
 
   const others: BrandRow[] = merged
     // 11-12 試過不分對手／通路全部列，同一天小積木又說「提到誰不等於是對手，出任務不是對手」，改回來。
+    // 12-24 定案：AI 點名的都是品牌、都進排名，只有平台（kind=channel）拿出來。
     // 是不是你由伺服器判（AI 讀官網認、網址對得上、那一行引用你的網址且沒點名你），前端不再自己拆字比
     .filter((n) => !n.isSelf && n.kind !== "channel")
     .map((n) => ({
@@ -702,13 +703,13 @@ export function CitationTable({ domains, max = 10 }: { domains: DomainLike[]; ma
   );
 }
 
-// 非對手一行帶過：通路、媒體、被建議去問的專家，不算進排名，但列出來有參考價值
+// 平台一行帶過：接案平台、通路、媒體，不算進排名，但列出來有參考價值
 export function ChannelList({ table }: { table: BrandTable }) {
   if (table.channels.length === 0) return null;
   return (
     <div className="rounded-[10px] border border-line bg-card px-4 py-3 text-[14px]">
       <span className="font-medium text-ink2">其他提及對象</span>
-      <span className="ml-2 text-[14px] text-ink3">（平台、通路、媒體、專家，不算對手）</span>
+      <span className="ml-2 text-[14px] text-ink3">（平台、通路、媒體，不列入排名）</span>
       <p className="mt-1.5 leading-relaxed text-ink2">
         {table.channels.map((c, i) => (
           <span key={c.name}>

@@ -76,7 +76,7 @@ export function SwapQuestion<R>({
         </select>
         <div className="flex shrink-0 items-center gap-3">
           <button type="button" onClick={submit} disabled={busy || !from || !next} className="whitespace-nowrap rounded-lg bg-ink px-4 py-2 text-[15px] font-semibold text-paper disabled:opacity-50">
-            {busy ? "問 AI 中…" : `換題${admin ? "・約 US$0.1" : ""}`}
+            {busy ? "問 AI 中…" : `換題${admin ? "・約 US$0.05" : ""}`}
           </button>
           {!busy && (
             <button type="button" onClick={() => { setOpen(false); setErr(""); }} className="whitespace-nowrap text-[15px] text-ink3">

@@ -28,6 +28,26 @@ export interface ContentMatch {
   advice?: string;    // partial／no 時，可以補什麼內容或新增什麼頁（一句，「可以…」開頭）
   // AI 這題讀了品牌自己寫的推薦／比較文（「2026 台灣 SEO 公司推薦」），但沒推它。這種文不拿來當「要改的頁」
   ownList?: { url: string; title: string };
+  // AI 推對手時講到、這一頁全文沒寫到的事（見 geo-reasons.ts）。沒有這欄＝沒核對，空陣列＝核對過沒找到
+  gaps?: PageGap[];
+  // 這題最可能的原因，最多 2 個（見 geo-reasons.ts）。沒有這欄＝沒判斷，空陣列＝判斷過沒有明顯原因
+  reasons?: QuestionReason[];
+}
+
+export type QuestionReason =
+  | { kind: 'misfit'; pushed: string; yours: string }
+  | { kind: 'no-page' }
+  | { kind: 'mismatch'; labels: string[] }
+  | { kind: 'thin'; items: PageGap[]; engines: string[] }
+  | { kind: 'topic'; service: string; asked: number }
+  | { kind: 'proof'; items: PageGap[] }
+  | { kind: 'weight'; engines: string[] };
+
+export interface PageGap {
+  label: string; // 可以補的內容項目
+  rival: string; // 空字串＝AI 給網友的一般提醒，沒在講哪一家
+  quote: string; // AI 的原話
+  engine: string;
 }
 
 export interface MatchPage {

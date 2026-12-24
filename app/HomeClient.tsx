@@ -2324,7 +2324,7 @@ export default function HomeClient({
 
             {diagnosis && recommend && brandTable && (
               <div className="mt-12">
-                <DashSection id="why" title="沒被推薦的題目：建議怎麼做" desc="每題要改哪一頁、補什麼內容">
+                <DashSection id="why" title="沒被推薦的題目：建議怎麼做" desc="每題的可能原因和建議">
                   <DiagnosisCards d={diagnosis} rec={recommend} table={brandTable} locked={!me?.admin} />
                 </DashSection>
               </div>
